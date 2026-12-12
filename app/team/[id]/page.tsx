@@ -50,6 +50,7 @@ function round10(m: number): number {
 }
 
 /** The way as it was when the team set off (or when it last changed): the steps are read off this, not off what is left. */
+const PLAN_KEY = "sylo.plan";
 type Plan = { caseId: string; because: string | null; points: Point[]; total: number; steps: Step[] };
 
 export default function Responder() {
@@ -138,6 +139,7 @@ function Waiting({ open, site, state, me, placeName }: {
       {site ? (
         <SiteMap site={site} state={state} focusTeam={me.id} theme="dark" compact chrome="glass"
           focus={{ key: `rest-${me.id}`, x: me.x, y: me.y, zoom: 3.2, cx: 0.5, cy: first ? 0.34 : 0.46 }}
+          lift={first ? 0 : 76}
           className="absolute inset-0 h-full w-full" />
       ) : null}
 
@@ -209,10 +211,10 @@ function CallRow({ c, me, now, placeName, small }: { c: Case; me: Team; now: str
             {c.suggested_team === me.id ? "You are nearest" : null}
           </div>
         ) : null}
+        {small && c.urgency === 1 ? <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8f8f]">{URGENCY[1]}</div> : null}
         <div className={`${small ? "text-base" : "text-xl"} font-bold leading-tight`}>{k.short}</div>
         <div className={`truncate text-sm ${MUTED}`}>
           {placeName(c.place)} · {ago(c.opened_at, now)}
-          {small && c.urgency === 1 ? <span className="font-semibold text-[#ff8f8f]"> · {URGENCY[1]}</span> : null}
         </div>
       </div>
       {!small ? <span className="font-mono text-2xl font-black tabular-nums" style={{ color: hex }}>{c.code}</span> : null}
@@ -230,7 +232,22 @@ function OnCall({ mine, route, site, state, me, placeName }: {
   const [said, setSaid] = useState<string | null>(null);
   const [wide, setWide] = useState(false); // the whole site instead of the way ahead
   const [pulled, setPulled] = useState<{ status: string; open: boolean } | null>(null); // the sheet, once the team has moved it by hand
-  const [plan, setPlan] = useState<Plan | null>(null);
+  // The plan is kept for this tab, so a reload goes on with the same steps.
+  const [plan, setPlan] = useState<Plan | null>(() => {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(PLAN_KEY) ?? "null") as Plan | null;
+      return kept && kept.caseId === mine.id && Array.isArray(kept.points) && Array.isArray(kept.steps) ? kept : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try {
+      if (plan) sessionStorage.setItem(PLAN_KEY, JSON.stringify(plan));
+    } catch {
+      // A phone that refuses storage only loses the reload case.
+    }
+  }, [plan]);
   const k = KIND[mine.kind];
   const hex = COLOUR_HEX[mine.colour];
   const ink = INK[mine.colour];
