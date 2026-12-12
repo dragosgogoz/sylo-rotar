@@ -78,7 +78,7 @@ const WANDER_CHANCE = 0.008;
 const SURGE_HOLD_STEPS = 90;
 const SURGE_DENSITY = 4.6;
 /** People per m² a set fills its zones to: the zones beside the stage first, then the next ring, and so on. */
-const SET_DENSITY = [5, 3, 1.5, 1];
+const SET_DENSITY = [4.25, 2.7, 1.2, 0.6];
 /** How much of a place idle people take up, by its type. Types not listed draw nobody. */
 const IDLE_PULL: { [type: string]: number } = {
   food: 1.5,

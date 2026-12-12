@@ -1,0 +1,93 @@
+// The demo night on the real site: the files in data/ as they are. These tests
+// hold the story the demo tells, so they change when the map or the schedule does.
+
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { type SetRow, crowdLevels, newCrowd, setStarts, stepCrowd } from "./crowd.ts";
+import { checkTeams } from "./cases.ts";
+import { routeFor } from "./route.ts";
+import type { Case, Site, Team } from "./shapes.ts";
+import { centre, checkSite } from "./site.ts";
+
+const file = (name: string) => path.join(process.cwd(), "data", name);
+const real = existsSync(file("site.json"));
+const read = (name: string) => JSON.parse(readFileSync(file(name), "utf8"));
+
+// The same numbers every run.
+function dice(seed: number): () => number {
+  let n = seed;
+  return () => (n = (n * 1103515245 + 12345) % 2147483648) / 2147483648;
+}
+
+function teamAtPost(site: Site, post: string): Team {
+  const at = centre(site.places.find((p) => p.id === post)!);
+  return { id: "medic-test", name: "Medic", kind: "medic", ...at, place: post, status: "busy", case: "c-001" };
+}
+
+function caseIn(site: Site, zone: string): Case {
+  const at = centre(site.places.find((p) => p.id === zone)!);
+  return {
+    id: "c-001", kind: "collapsed", team_kind: "medic", urgency: 1, ...at, place: zone, note: "", colour: "green",
+    blink: true, status: "assigned", suggested_team: null, team: "medic-test", minutes: null,
+    opened_at: "", assigned_at: null, with_person_at: null, closed_at: null,
+  };
+}
+
+test("the real site, its teams and its schedule fit together", { skip: !real }, () => {
+  const site: Site = read("site.json");
+  assert.deepEqual(checkSite(site), []);
+  assert.deepEqual(checkTeams(site, read("teams.json")), []);
+  const stages = site.places.filter((p) => p.type === "stage").map((p) => p.id);
+  const schedule: SetRow[] = read("schedule.json");
+  for (const row of schedule) assert.ok(stages.includes(row.stage), row.stage);
+  for (const stage of stages) assert.ok(schedule.some((row) => row.stage === stage), stage);
+});
+
+test("the main stage's headline set packs the front zones to level 5 and the middle to level 4", { skip: !real }, () => {
+  const site: Site = read("site.json");
+  const random = dice(7);
+  const crowd = newCrowd(site, read("schedule.json"), { dots: 1500, people_per_dot: 100, on_site_share: 0.25 }, random);
+  const sets = crowd.schedule.filter((row) => row.stage === "main-stage");
+  // "Set starts" takes the sets in order; the last one is the headline.
+  for (let i = 0; i < sets.length; i++) setStarts(crowd, "main-stage", random);
+  for (let i = 0; i < 150; i++) stepCrowd(crowd, random);
+  const levels = crowdLevels(crowd);
+  for (const side of ["west", "centre", "east"]) {
+    assert.equal(levels[`main-arena-front-${side}`], 5, JSON.stringify(levels));
+    assert.equal(levels[`main-arena-mid-${side}`], 4, JSON.stringify(levels));
+  }
+
+  // The team's way to a caller in the middle of the field bends round the crowd.
+  const team = teamAtPost(site, "medical-stage-east");
+  const c = caseIn(site, "main-arena-mid-centre");
+  const empty = routeFor(site, {}, team, c);
+  const packed = routeFor(site, levels, team, c);
+  assert.ok(packed.minutes > 2 * empty.minutes, `${packed.minutes} against ${empty.minutes}`);
+  assert.notDeepEqual(packed.stops, empty.stops);
+  // It does not cross a front zone at level 5.
+  for (const stop of packed.stops) assert.ok(!stop.startsWith("main-arena-front"), packed.stops.join(" > "));
+});
+
+test("on the packed map of issue 2, the three medical posts get the times we agreed", { skip: !real }, () => {
+  const site: Site = read("site.json");
+  const packed: { [id: string]: 1 | 2 | 3 | 4 | 5 } = {
+    "main-lane-east": 3, "main-lane-west": 3, "the-bus": 4, "central-roundabout": 4, "roundabout-north": 3,
+  };
+  for (const p of site.places) {
+    if (/^main-arena-(front|mid)/.test(p.id)) packed[p.id] = 5;
+    if (/^main-arena-(back|far)/.test(p.id)) packed[p.id] = 4;
+  }
+  const c = { ...caseIn(site, "main-arena-mid-centre"), x: 285, y: 650 };
+  const expected: { [post: string]: [number, number] } = {
+    "medical-main": [4.8, 13.9],
+    "medical-central": [5.4, 20.1],
+    "medical-stage-east": [2.6, 16.3],
+  };
+  for (const [post, [emptyMinutes, packedMinutes]] of Object.entries(expected)) {
+    const team = teamAtPost(site, post);
+    assert.equal(routeFor(site, {}, team, c).minutes, emptyMinutes, post);
+    assert.equal(routeFor(site, packed, team, c).minutes, packedMinutes, post);
+  }
+});
