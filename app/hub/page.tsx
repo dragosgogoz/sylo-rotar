@@ -18,6 +18,9 @@ import { assignCase, getSite, setStatus, sim } from "@/components/api";
 import { placeAt } from "@/components/steps";
 import { ago, COLOUR_HEX, KIND, minutesText, STATUS, TEAM, URGENCY } from "@/components/labels";
 
+/** How many dots the admin map draws for each dot the backend sends: 1,500 × 67 is about 100,000 on screen. */
+const DOTS_PER = 67;
+
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 
 export default function Hub() {
@@ -209,11 +212,11 @@ export default function Hub() {
         {/* Map */}
         <main className="relative min-w-0 flex-1 bg-[#e3e6ec]">
           {site ? (
-            <SiteMap site={site} state={state} routes={routes} selectedCase={picked} onSelectCase={packing ? undefined : (id) => setPicked(picked === id ? null : id)} onPickPoint={packing ? packAt : undefined} className="h-full w-full" />
+            <SiteMap site={site} state={state} routes={routes} selectedCase={picked} onSelectCase={packing ? undefined : (id) => setPicked(picked === id ? null : id)} onPickPoint={packing ? packAt : undefined} dotsPer={DOTS_PER} className="h-full w-full" />
           ) : (
             <div className="grid h-full place-items-center text-[#4d5b6e]">Loading the site…</div>
           )}
-          <Legend perDot={(state?.people_per_dot ?? 100) / 5} />
+          <Legend perDot={(state?.people_per_dot ?? 100) / DOTS_PER} />
           <div className="absolute right-4 top-4 flex items-center gap-2 rounded-lg border border-[#dde2ea] bg-white/95 px-2.5 py-1.5 text-sm">
             <span className="text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">Simulation</span>
             <select value={theStage} onChange={(e) => setStage(e.target.value)} className="h-7 rounded-md border border-[#dde2ea] bg-white px-1.5" aria-label="Stage">
@@ -381,7 +384,7 @@ function Legend({ perDot }: { perDot: number }) {
       </span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#cdd5e3]" /> Staff only</span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#ffdcae]" /> Emergency lane</span>
-      <span>Each dot: {perDot} people</span>
+      <span>{perDot >= 3 ? `Each dot: ${Math.round(perDot)} people` : "About 100,000 dots"}</span>
     </div>
   );
 }

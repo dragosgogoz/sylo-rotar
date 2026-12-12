@@ -7,7 +7,7 @@
 // Layers, bottom to top: ground, staff lanes, emergency lanes, crowd heat,
 // landmarks, crowd dots, warnings, route, teams, cases.
 
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
 import type { Place, Point, Route, Site, State } from "@/lib/shapes";
 import { COLOUR_HEX, TEAM } from "@/components/labels";
@@ -49,6 +49,70 @@ const PLACE_ICON: { [type: string]: { Icon: LucideIcon; hex: string } } = {
   entrance: { Icon: DoorOpen, hex: "#15803d" },
   hub: { Icon: Radio, hex: "#6d28d9" },
 };
+
+/** Fixed offsets inside a circle of radius 1, made once, for spreading the drawn dots around a real one. */
+const SPREAD: [number, number][] = (() => {
+  const list: [number, number][] = [];
+  let seed = 12345;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let i = 0; i < 4093; i++) {
+    const angle = next() * Math.PI * 2;
+    const far = Math.sqrt(next());
+    list.push([Math.cos(angle) * far, Math.sin(angle) * far]);
+  }
+  return list;
+})();
+
+/**
+ * The crowd painted on a canvas: for very many dots (about 100,000), which an
+ * SVG path cannot redraw every second. Ten times a second each dot is drawn a
+ * little further between its last two positions, so the crowd flows.
+ */
+function CrowdCanvas({ dots, per, box, colour }: { dots: Point[]; per: number; box: { x: number; y: number; w: number; h: number }; colour: string }) {
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const from = useRef<Point[]>([]);
+  const to = useRef<Point[]>([]);
+  const since = useRef(0);
+
+  useEffect(() => {
+    // Start each move from where the dots are drawn now.
+    from.current = to.current.length === dots.length ? to.current : dots;
+    to.current = dots;
+    since.current = performance.now();
+  }, [dots]);
+
+  useEffect(() => {
+    const el = canvas.current;
+    const ctx = el?.getContext("2d");
+    if (!el || !ctx) return;
+    const WIDTH = 1500;
+    el.width = WIDTH;
+    el.height = Math.round((WIDTH * box.h) / box.w);
+    const scale = WIDTH / box.w;
+    const reach = 34 * scale;
+    const paint = () => {
+      const a = from.current;
+      const b = to.current;
+      const t = Math.min(1, (performance.now() - since.current) / 1000);
+      ctx.clearRect(0, 0, el.width, el.height);
+      ctx.fillStyle = colour;
+      for (let i = 0; i < b.length; i++) {
+        const x = ((a[i].x + (b[i].x - a[i].x) * t) - box.x) * scale;
+        const y = ((a[i].y + (b[i].y - a[i].y) * t) - box.y) * scale;
+        ctx.fillRect(x, y, 1.6, 1.6);
+        for (let j = 1; j < per; j++) {
+          const o = SPREAD[(i * 131 + j * 17) % SPREAD.length];
+          ctx.fillRect(x + o[0] * reach, y + o[1] * reach, 1.6, 1.6);
+        }
+      }
+    };
+    paint();
+    const timer = setInterval(paint, 100);
+    return () => clearInterval(timer);
+  }, [per, box.x, box.y, box.w, box.h, colour]);
+
+  return <canvas ref={canvas} style={{ width: "100%", height: "100%", display: "block" }} />;
+}
 
 const centre = (p: Place) => ({ x: p.x + p.width / 2, y: p.y + p.height / 2 });
 
@@ -182,19 +246,21 @@ export function SiteMap({
   }, [site]);
 
   const dots = useMemo(() => {
-    if (!state) return "";
+    if (!state || dotsPer > 10) return ""; // very many dots are painted on a canvas instead (CrowdCanvas)
     let d = "";
+    // The extra dots sit around the real one, at a fixed place for each, so they do not flicker.
+    // With many dots each (the admin map) they spread wider, so a zone reads as a crowd, not as clumps.
+    const reach = dotsPer > 10 ? 34 : 14;
     state.dots.forEach((p, i) => {
       d += `M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`;
-      // The extra dots sit around the real one, at a fixed place for each, so they do not flicker.
       for (let j = 1; j < dotsPer; j++) {
-        const angle = (i * 7 + j) * 2.399963;
-        const far = 4 + ((i * 13 + j * 29) % 11);
-        d += `M${(p.x + Math.cos(angle) * far).toFixed(1)},${(p.y + Math.sin(angle) * far).toFixed(1)}h0`;
+        const [ox, oy] = SPREAD[(i * 131 + j * 17) % SPREAD.length];
+        d += `M${(p.x + ox * reach).toFixed(1)},${(p.y + oy * reach).toFixed(1)}h0`;
       }
     });
     return d;
   }, [state, dotsPer]);
+  const manyDots = dotsPer > 10;
 
   const u = Math.max(box.w, box.h) / 100; // one hundredth of the drawing: sizes follow the site, not the screen
   // "Too tight" reports are drawn as one count per place, not as a pin each.
@@ -331,12 +397,17 @@ export function SiteMap({
 
       {/* The crowd: every dot in one path */}
       {/* On a laptop the dots glide between the backend's seconds (where the browser can do it); on a phone they step, to save the battery. */}
+      {manyDots && state ? (
+        <foreignObject x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="none">
+          <CrowdCanvas dots={state.dots} per={dotsPer} box={box} colour={c.dot} />
+        </foreignObject>
+      ) : null}
       <path
         d={dots}
-        style={compact || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
+        style={compact || manyDots || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
         stroke={c.dot}
-        strokeWidth={u * (dotsPer > 1 ? 0.3 : 0.42)}
-        strokeLinecap="round"
+        strokeWidth={u * (manyDots ? 0.13 : dotsPer > 1 ? 0.3 : 0.42)}
+        strokeLinecap={manyDots ? "square" : "round"}
         fill="none"
       />
 
