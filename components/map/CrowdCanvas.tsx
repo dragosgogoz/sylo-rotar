@@ -358,6 +358,8 @@ export function CrowdCanvas({
         <canvas ref={heatCanvas} style={{
           position: "absolute", ...place(0, 0), width: cols * cell * scale, height: rows * cell * scale,
           opacity: 1 - 0.65 * mix, transition: "opacity 300ms ease",
+          // One pixel is one 10 m square: a blur of about a square melts the squares into heat.
+          filter: `blur(${Math.max(2, cell * scale * 0.9).toFixed(1)}px)`,
         }} />
       ) : null}
       {shown ? (
