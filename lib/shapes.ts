@@ -41,6 +41,18 @@ export type Site = {
   height: number;
   places: Place[];
   paths: Path[];
+  /** The ground, square by square. The route is searched over it; without it the route is a straight line. */
+  walkable?: Walkable;
+};
+
+export type Walkable = {
+  /** Metres per square. */
+  cell: number;
+  cols: number;
+  rows: number;
+  key: { [char: string]: string };
+  /** `rows` strings of `cols` characters, grid[row][col]: "#" blocked, "." public ground, "e" emergency lane, "s" staff only. */
+  grid: string[];
 };
 
 export type CaseKind = "collapsed" | "hurt" | "unsafe" | "tight" | "lost" | "other";
