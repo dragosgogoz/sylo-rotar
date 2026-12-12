@@ -143,6 +143,7 @@ export function SiteMap({
   onSelectTeam,
   hide,
   cameraPlaces,
+  lift = 0,
   cameras,
   onSelectCamera,
   chrome = "plain",
@@ -182,6 +183,8 @@ export function SiteMap({
   /** The cameras, drawn where they stand with what they see. `level` is null when no fresh reading is in use. */
   cameras?: { id: string; name: string; places: string[]; level: number | null; busy: boolean }[];
   onSelectCamera?: (id: string) => void;
+  /** Lifts the zoom buttons this many pixels, to clear a strip laid over the map's bottom edge. */
+  lift?: number;
   /** "glass": the zoom buttons and labels in the look of the control room. */
   chrome?: "plain" | "glass";
   className?: string;
@@ -942,7 +945,7 @@ export function SiteMap({
 
       {/* Zoom buttons. A wheel, a pinch and a drag work too. */}
       {!following ? (
-        <div style={{ position: "absolute", right: chrome === "glass" ? 16 : 10, bottom: chrome === "glass" ? 16 : 10, display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ position: "absolute", right: chrome === "glass" ? 16 : 10, bottom: (chrome === "glass" ? 16 : 10) + lift, display: "flex", flexDirection: "column", gap: 6, transition: "bottom 240ms ease" }}>
           {([["+", 1.5], ["−", 1 / 1.5]] as const).map(([label, factor]) => (
             <button key={label} type="button" aria-label={label === "+" ? "Zoom in" : "Zoom out"}
               onClick={(e) => { e.stopPropagation(); zoomAt(factor, size.w / 2, size.h / 2); }}
