@@ -87,7 +87,7 @@ export const claudeGrader: Grader = (jpeg) =>
     writeFileSync(file, jpeg);
     const user = os.userInfo().username;
     execFile(
-      CLI,
+      /* turbopackIgnore: true */ CLI,
       ["-p", question(file), "--model", MODEL, "--allowedTools", "Read", "--output-format", "json"],
       {
         cwd: folder,
