@@ -1,7 +1,7 @@
 [
   { "artist": "Marlow Finch", "stage": "main-stage", "set_start": "2027-08-06T18:00", "set_end": "2027-08-06T19:00", "expected_crowd": 30000 },
   { "artist": "Saffron Kites", "stage": "main-stage", "set_start": "2027-08-06T20:00", "set_end": "2027-08-06T21:15", "expected_crowd": 60000 },
-  { "artist": "Vela North", "stage": "main-stage", "set_start": "2027-08-06T22:30", "set_end": "2027-08-07T00:00", "expected_crowd": 90000 },
+  { "artist": "Vela North", "stage": "main-stage", "set_start": "2027-08-06T22:30", "set_end": "2027-08-07T00:00", "expected_crowd": 138000 },
   { "artist": "Glass Harbour", "stage": "nibiru-stage", "set_start": "2027-08-06T18:30", "set_end": "2027-08-06T19:30", "expected_crowd": 8000 },
   { "artist": "Night Ferry", "stage": "nibiru-stage", "set_start": "2027-08-06T20:30", "set_end": "2027-08-06T21:45", "expected_crowd": 16000 },
   { "artist": "The Low Tides", "stage": "nibiru-stage", "set_start": "2027-08-06T22:45", "set_end": "2027-08-07T00:15", "expected_crowd": 25000 },

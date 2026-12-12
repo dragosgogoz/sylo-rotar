@@ -1,7 +1,7 @@
 import { refreshSuggestions, visibleCases } from "@/lib/cases";
 import { crowdLevels, visibleDots } from "@/lib/crowd";
 import type { State } from "@/lib/shapes";
-import { book, crowd, tools, warned } from "@/lib/store";
+import { book, crowd, moveTeams, tools, warned } from "@/lib/store";
 import { warningsNow } from "@/lib/warnings";
 
 // GET /api/state: cases, teams, the simulated crowd and the level of each place.
@@ -9,6 +9,7 @@ export async function GET() {
   const b = book();
   const c = crowd();
   const t = tools();
+  moveTeams();
   refreshSuggestions(b, t);
   const level = crowdLevels(c);
 

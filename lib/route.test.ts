@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  type Kept, type Levels, fieldTo, groundOf, keepOrChange, minutesAlong, routeFor, squareOf, travelMinutes, wayFrom,
+  type Kept, type Levels, fieldTo, groundOf, keepOrChange, minutesAlong, routeFor, squareOf, travelMinutes, walkAlong, wayFrom,
 } from "./route.ts";
 import type { Case, Place, Site, Team } from "./shapes.ts";
 
@@ -213,4 +213,61 @@ test("a way for another team starts afresh", () => {
   const kept = keepOrChange(ground, { field: 4 }, first, best, other, c, 5000);
   assert.equal(kept.route.team, "medic-2");
   assert.equal(kept.route.changed_because, null);
+});
+
+test("a team walks along its way at the ground's speed, and the squares behind it are dropped", () => {
+  const site = siteOf(["....."]);
+  const ground = groundOf(site)!;
+  const person = { x: 45, y: 5 };
+  const way = wayFrom(ground, fieldTo(ground, {}, person), { x: 5, y: 5 })!;
+  assert.equal(way.length, 5);
+
+  // A quarter of a minute at 80 m a minute is 20 m: two squares on.
+  const step = walkAlong(ground, {}, way, { x: 5, y: 5 }, 0.25, person);
+  near(step.at.x, 25);
+  near(step.at.y, 5);
+  assert.equal(step.arrived, false);
+  assert.deepEqual(step.squares, way.slice(2));
+  near(minutesAlong(ground, {}, step.squares), 0.25);
+
+  // The other quarter brings it to the person, and more time does not carry it past.
+  const there = walkAlong(ground, {}, step.squares, step.at, 5, person);
+  assert.deepEqual(there.at, person);
+  assert.equal(there.arrived, true);
+  assert.equal(there.squares.length, 1);
+});
+
+test("a walking team is slowed by the crowd it walks through", () => {
+  const site = siteOf(["....."], [place("zone", "Zone", 0, 0, 50, 10)]);
+  const ground = groundOf(site)!;
+  const person = { x: 45, y: 5 };
+  const way = wayFrom(ground, fieldTo(ground, { zone: 5 }, person), { x: 5, y: 5 })!;
+  // A minute at level 5 is 6 m.
+  const step = walkAlong(ground, { zone: 5 }, way, { x: 5, y: 5 }, 1, person);
+  near(step.at.x, 11);
+  // It has not reached the middle of the next square yet.
+  assert.equal(step.squares.length, 5);
+});
+
+test("walking in small steps arrives at the same time as the route says", () => {
+  const team = teamAt(5, 5, "field");
+  const c = caseAt(65, 5, "field");
+  const ground = groundOf(fieldAndRoad)!;
+  const levels: Levels = { field: 5 };
+  let squares = wayFrom(ground, fieldTo(ground, levels, c), team)!;
+  const whole = minutesAlong(ground, levels, squares);
+  let at = { x: team.x, y: team.y };
+  let walked = 0;
+  let arrived = false;
+  while (!arrived && walked < 10) {
+    const step = walkAlong(ground, levels, squares, at, 0.01, c);
+    at = step.at;
+    squares = step.squares;
+    arrived = step.arrived;
+    walked += 0.01;
+    // It never stands on blocked ground.
+    assert.notEqual(ground.kind[squareOf(ground, at)], "#");
+  }
+  assert.ok(arrived);
+  assert.ok(Math.abs(walked - whole) < 0.05, `${walked} against ${whole}`);
 });
