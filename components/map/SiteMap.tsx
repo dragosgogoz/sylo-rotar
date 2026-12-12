@@ -131,13 +131,16 @@ function CrowdCanvas({ dots, per, box, colour }: { dots: Point[]; per: number; b
       const t = Math.min(1, (performance.now() - since.current) / 1000);
       ctx.clearRect(0, 0, el.width, el.height);
       ctx.fillStyle = colour;
+      // Each dot is faint, so the picture reads like real density: calm ground is a light sprinkle,
+      // and only where people stand shoulder to shoulder do the dots pile up into a dark mass.
+      ctx.globalAlpha = 0.42;
       for (let i = 0; i < b.length; i++) {
         const x = ((a[i].x + (b[i].x - a[i].x) * t) - box.x) * scale;
         const y = ((a[i].y + (b[i].y - a[i].y) * t) - box.y) * scale;
-        ctx.fillRect(x, y, 1.6, 1.6);
+        ctx.fillRect(x, y, 1.4, 1.4);
         for (let j = 1; j < per; j++) {
           const o = SPREAD[(i * 131 + j * 17) % SPREAD.length];
-          ctx.fillRect(x + o[0] * reach, y + o[1] * reach, 1.6, 1.6);
+          ctx.fillRect(x + o[0] * reach, y + o[1] * reach, 1.4, 1.4);
         }
       }
     };
