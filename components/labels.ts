@@ -3,13 +3,13 @@
 
 import {
   Bandage,
-  BriefcaseMedical,
+  Cross,
+  Flag,
   HeartPulse,
   MessageCircle,
   Search,
   Shield,
   ShieldAlert,
-  UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -25,9 +25,9 @@ export const KIND: { [K in CaseKind]: { button: string; short: string; Icon: Luc
 };
 
 export const TEAM: { [K in TeamKind]: { label: string; plural: string; hex: string; Icon: LucideIcon } } = {
-  medic: { label: "Medic", plural: "Medics", hex: "#d92d20", Icon: BriefcaseMedical },
+  medic: { label: "Medic", plural: "Medics", hex: "#d92d20", Icon: Cross },
   security: { label: "Security", plural: "Security", hex: "#1d4ed8", Icon: Shield },
-  steward: { label: "Steward", plural: "Stewards", hex: "#0f766e", Icon: UserRound },
+  steward: { label: "Steward", plural: "Stewards", hex: "#0f766e", Icon: Flag },
 };
 
 export const STATUS: { [S in CaseStatus]: string } = {

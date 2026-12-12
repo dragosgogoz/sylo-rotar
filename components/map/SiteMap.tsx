@@ -7,10 +7,10 @@
 // Layers, bottom to top: ground, staff lanes, emergency lanes, crowd heat,
 // landmarks, crowd dots, warnings, route, teams, cases.
 
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
 import type { Place, Point, Route, Site, State } from "@/lib/shapes";
-import { COLOUR_HEX, TEAM } from "@/components/labels";
+import { COLOUR_HEX, KIND, TEAM } from "@/components/labels";
 
 /** The walkable layer: one character per square. '#' blocked, '.' public, 'e' emergency lane, 's' staff only. */
 export type Walkable = { cell: number; cols: number; rows: number; grid: string[] };
@@ -190,49 +190,133 @@ export function SiteMap({
   marker?: Point | null;
   /** How many small dots to draw for each dot the backend sends. The people are the same; they are only drawn finer. */
   dotsPer?: number;
-  /** A team to ring, so a responder finds itself. */
+  /** A team to mark, so a responder finds itself. In follow mode it is drawn as an arrow. */
   focusTeam?: string | null;
   theme?: Theme;
-  /** For phones: no small icons, thicker route. */
+  /** For phones: larger marks, thicker route. */
   compact?: boolean;
-  /** For a responder on the way: zoom on the route and turn the map so the way ahead points up. */
+  /** For a responder on the way: the map stays under them like a navigation app, the way ahead pointing up. */
   follow?: boolean;
   className?: string;
 }) {
   const soft = useId().replace(/[^a-zA-Z0-9]/g, "");
   const c = PALETTE[theme];
-  const whole = useMemo(() => frame(site), [site]);
+  const box = useMemo(() => frame(site), [site]);
+  const byId = useMemo(() => new Map(site.places.map((p) => [p.id, p])), [site]);
 
-  // Follow mode: turn the drawing around the team so the first stretch of the
-  // route points up, then frame the whole route.
-  const view = useMemo(() => {
-    const pts = route?.points ?? [];
-    if (!follow || pts.length < 2) return null;
+  // The size of the map on the screen, in pixels.
+  const holder = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = holder.current;
+    if (!el) return;
+    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, []);
+  // How the whole site sits in that space before any zoom: pixels per metre, and the margins.
+  const fit = size.w && size.h ? Math.min(size.w / box.w, size.h / box.h) : 0;
+  const left = (size.w - box.w * fit) / 2;
+  const top = (size.h - box.h * fit) / 2;
+
+  // --- The camera that follows a responder ---------------------------------
+  // Where the team is, which way the route goes next, and how much is left.
+  const pts = route?.points;
+  const following = follow && !!pts && pts.length > 1 && fit > 0;
+  const [turn, setTurn] = useState(0); // degrees; kept continuous so the map never spins the long way round
+  const aim = useMemo(() => {
+    if (!pts || pts.length < 2) return null;
     const p0 = pts[0];
     let ahead = pts[1];
     let walked = 0;
+    let total = 0;
     for (let i = 1; i < pts.length; i++) {
-      walked += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-      ahead = pts[i];
-      if (walked >= 40) break;
+      const leg = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      total += leg;
+      if (walked < 30) {
+        walked += leg;
+        ahead = pts[i];
+      }
     }
-    const rot = -90 - (Math.atan2(ahead.y - p0.y, ahead.x - p0.x) * 180) / Math.PI;
-    const cos = Math.cos((rot * Math.PI) / 180);
-    const sin = Math.sin((rot * Math.PI) / 180);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const p of pts) {
-      const x = p0.x + (p.x - p0.x) * cos - (p.y - p0.y) * sin;
-      const y = p0.y + (p.x - p0.x) * sin + (p.y - p0.y) * cos;
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    return { x: p0.x, y: p0.y, rot: -90 - (Math.atan2(ahead.y - p0.y, ahead.x - p0.x) * 180) / Math.PI, left: total };
+  }, [pts]);
+  useEffect(() => {
+    if (!aim) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setTurn((old) => old + ((((aim.rot - old) % 360) + 540) % 360) - 180);
+  }, [aim]);
+  // Metres shown across the screen: closer in as the team gets near.
+  const span = aim ? Math.min(320, Math.max(110, aim.left * 1.7)) : 0;
+
+  // --- Zoom and drag by hand (when not following) --------------------------
+  const [zoom, setZoom] = useState({ z: 1, x: 0, y: 0 });
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const dragged = useRef(false);
+  const [moving, setMoving] = useState(false);
+
+  function zoomAt(factor: number, cx: number, cy: number) {
+    setZoom((old) => {
+      const z = Math.min(8, Math.max(1, old.z * factor));
+      if (z === 1) return { z: 1, x: 0, y: 0 };
+      const k = z / old.z;
+      return { z, x: cx - (cx - old.x) * k, y: cy - (cy - old.y) * k };
+    });
+  }
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = holder.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  function down(e: React.PointerEvent) {
+    if (following) return;
+    fingers.current.set(e.pointerId, local(e));
+    dragged.current = false;
+  }
+  function move(e: React.PointerEvent) {
+    const before = fingers.current.get(e.pointerId);
+    if (following || !before) return;
+    const now = local(e);
+    const all = [...fingers.current.entries()];
+    if (all.length === 2) {
+      // Two fingers: pinch.
+      const other = all.find(([id]) => id !== e.pointerId)![1];
+      const was = Math.hypot(before.x - other.x, before.y - other.y);
+      const is = Math.hypot(now.x - other.x, now.y - other.y);
+      if (was > 0) zoomAt(is / was, (now.x + other.x) / 2, (now.y + other.y) / 2);
+      dragged.current = true;
+    } else if (zoom.z > 1) {
+      const dx = now.x - before.x;
+      const dy = now.y - before.y;
+      if (Math.abs(dx) + Math.abs(dy) > 0) {
+        if (!dragged.current && Math.hypot(dx, dy) > 3) {
+          dragged.current = true;
+          setMoving(true);
+          holder.current?.setPointerCapture(e.pointerId);
+        }
+        if (dragged.current) setZoom((old) => ({ ...old, x: old.x + dx, y: old.y + dy }));
+      }
     }
-    const size = Math.max(x1 - x0, y1 - y0, 120) + 90;
-    return { rot, cx: p0.x, cy: p0.y, box: { x: (x0 + x1) / 2 - size / 2, y: (y0 + y1) / 2 - size / 2, w: size, h: size } };
-  }, [follow, route]);
-  const box = view?.box ?? whole;
-  /** Keeps a label or an icon upright when the map is turned. */
-  const keepUp = (x: number, y: number) => (view ? `rotate(${-view.rot} ${x} ${y})` : undefined);
-  const byId = useMemo(() => new Map(site.places.map((p) => [p.id, p])), [site]);
+    if (dragged.current || all.length === 2) fingers.current.set(e.pointerId, now);
+  }
+  function up(e: React.PointerEvent) {
+    fingers.current.delete(e.pointerId);
+    setMoving(false);
+  }
+
+  // One number for every size on the map: a hundredth of what is on screen, in metres.
+  const u = following ? span / 100 : Math.max(box.w, box.h) / 100 / Math.sqrt(zoom.z);
+  const big = compact ? (following ? 2.3 : 1.6) : 1; // phones need larger marks
+
+  const camera: React.CSSProperties = following && aim
+    ? {
+        transform: `translate(${size.w / 2}px, ${size.h * 0.7}px) rotate(${turn}deg) scale(${size.w / (span * fit)}) translate(${-(left + (aim.x - box.x) * fit)}px, ${-(top + (aim.y - box.y) * fit)}px)`,
+        transition: "transform 1s linear",
+      }
+    : { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`, transition: moving ? "none" : "transform 160ms ease-out" };
+  /** Keeps a label or an icon upright while the map turns under it. */
+  const keepUp = (x: number, y: number): React.CSSProperties | undefined =>
+    following ? { transform: `translate(${x}px, ${y}px) rotate(${-turn}deg) translate(${-x}px, ${-y}px)`, transition: "transform 1s linear" } : undefined;
 
   // The ground never changes, so it is worked out once.
   const ground = useMemo(() => {
@@ -249,20 +333,17 @@ export function SiteMap({
     if (!state || dotsPer > 10) return ""; // very many dots are painted on a canvas instead (CrowdCanvas)
     let d = "";
     // The extra dots sit around the real one, at a fixed place for each, so they do not flicker.
-    // With many dots each (the admin map) they spread wider, so a zone reads as a crowd, not as clumps.
-    const reach = dotsPer > 10 ? 34 : 14;
     state.dots.forEach((p, i) => {
       d += `M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`;
       for (let j = 1; j < dotsPer; j++) {
         const [ox, oy] = SPREAD[(i * 131 + j * 17) % SPREAD.length];
-        d += `M${(p.x + ox * reach).toFixed(1)},${(p.y + oy * reach).toFixed(1)}h0`;
+        d += `M${(p.x + ox * 14).toFixed(1)},${(p.y + oy * 14).toFixed(1)}h0`;
       }
     });
     return d;
   }, [state, dotsPer]);
   const manyDots = dotsPer > 10;
 
-  const u = Math.max(box.w, box.h) / 100; // one hundredth of the drawing: sizes follow the site, not the screen
   // "Too tight" reports are drawn as one count per place, not as a pin each.
   const cases = (state?.cases ?? []).filter((k) => k.status !== "closed" && k.kind !== "tight");
   const tight = new Map<string, number>();
@@ -276,19 +357,29 @@ export function SiteMap({
   };
 
   function pick(e: React.MouseEvent<SVGSVGElement>) {
-    if (!onPickPoint) return;
-    const svg = e.currentTarget;
-    const matrix = svg.getScreenCTM();
+    if (!onPickPoint || dragged.current) return;
+    const matrix = e.currentTarget.getScreenCTM();
     if (!matrix) return;
     const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
     onPickPoint({ x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10 });
   }
 
   return (
+    <div
+      ref={holder}
+      className={className}
+      style={{ position: "relative", overflow: "hidden", background: c.outside, touchAction: following || zoom.z === 1 ? "pan-y" : "none" }}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onWheel={following ? undefined : (e) => { const at = local(e); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, at.x, at.y); }}
+    >
     <svg
       viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
-      className={className}
-      style={{ background: c.outside, display: "block", cursor: onPickPoint ? "crosshair" : undefined }}
+      width="100%"
+      height="100%"
+      style={{ display: "block", transformOrigin: "0 0", cursor: onPickPoint ? "crosshair" : zoom.z > 1 && !following ? "grab" : undefined, ...camera }}
       onClick={onPickPoint ? pick : undefined}
       role="img"
       aria-label={`Map of ${site.name}`}
@@ -303,8 +394,6 @@ export function SiteMap({
           <feGaussianBlur stdDeviation="4" />
         </filter>
       </defs>
-
-      <g transform={view ? `rotate(${view.rot} ${view.cx} ${view.cy})` : undefined}>
 
       {/* Ground */}
       {ground ? (
@@ -340,10 +429,10 @@ export function SiteMap({
       {site.places.map((p) => {
         const level = state?.level[p.id] ?? 1;
         if (p.type === "arena") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.5} fill={c.heat[level]} style={{ transition: "fill 1.2s ease" }} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} style={{ transition: "fill 1.2s ease" }} />;
         }
         if (level >= 3 && p.type !== "stage" && p.type !== "backstage" && p.type !== "gate") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.8} fill={c.heat[level]} opacity={0.75} style={{ transition: "fill 1.2s ease" }} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={9} fill={c.heat[level]} opacity={0.75} style={{ transition: "fill 1.2s ease" }} />;
         }
         return null;
       })}
@@ -353,41 +442,46 @@ export function SiteMap({
       {site.places.map((p) => {
         const m = centre(p);
         if (p.type === "stage") {
-          const size = Math.min(u * 1.5, p.height * 0.42, (p.width / p.name.length) * 1.7);
           const upright = p.height > p.width * 1.5;
+          const long = upright ? p.height : p.width;
+          const short = upright ? p.width : p.height;
           return (
             <g key={p.id}>
               <title>{p.name}</title>
-              <rect x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.4} fill={c.stage} stroke={theme === "dark" ? "#3a4257" : "none"} strokeWidth={u * 0.1} />
+              <rect x={p.x} y={p.y} width={p.width} height={p.height} rx={5} fill={c.stage} stroke={theme === "dark" ? "#3a4257" : "none"} strokeWidth={1.2} />
               <text x={m.x} y={m.y} fill={c.stageInk} fontWeight={700} textAnchor="middle" dominantBaseline="central"
-                fontSize={upright ? Math.min(u * 1.5, p.width * 0.42, (p.height / p.name.length) * 1.7) : size}
-                transform={keepUp(m.x, m.y) ?? (upright ? `rotate(-90 ${m.x} ${m.y})` : undefined)}>
+                fontSize={Math.min(16, short * 0.42, (long / p.name.length) * 1.7)}
+                style={keepUp(m.x, m.y) ?? (upright ? { transform: `translate(${m.x}px, ${m.y}px) rotate(-90deg) translate(${-m.x}px, ${-m.y}px)` } : undefined)}>
                 {p.name}
               </text>
             </g>
           );
         }
         if (p.type === "medical" || p.type === "security") {
-          // The post itself: a quiet mark. The team standing on it is drawn above, larger.
+          // The post itself: a quiet ring. The team standing on it is drawn above, larger.
           return (
             <g key={p.id}>
               <title>{p.name}</title>
-              <circle cx={m.x} cy={m.y} r={u * 0.55} fill="none" stroke={p.type === "medical" ? TEAM.medic.hex : TEAM.security.hex} strokeWidth={u * 0.16} opacity={0.7} />
+              <circle cx={m.x} cy={m.y} r={u * 0.7 * big} fill="none" stroke={p.type === "medical" ? TEAM.medic.hex : TEAM.security.hex} strokeWidth={u * 0.18 * big} strokeDasharray={`${u * 0.5} ${u * 0.3}`} opacity={0.7} />
             </g>
           );
         }
         const mark = PLACE_ICON[p.type];
         if (!mark) return null;
         const isEntrance = p.type === "entrance";
-        if (compact && !isEntrance) return null;
-        const r = isEntrance ? u * 1.25 : u * 0.9;
+        if (compact && !isEntrance && !following) return null;
+        const r = (isEntrance ? u * 1.7 : u * 1.15) * (compact ? 1.5 : 1);
         return (
-          <g key={p.id} transform={keepUp(m.x, m.y)}>
+          <g key={p.id} style={keepUp(m.x, m.y)}>
             <title>{p.name}</title>
-            <circle cx={m.x} cy={m.y} r={r} fill={mark.hex} opacity={isEntrance ? 1 : 0.85} />
-            <mark.Icon x={m.x - r * 0.6} y={m.y - r * 0.6} width={r * 1.2} height={r * 1.2} color="#fff" strokeWidth={2.4} />
+            {isEntrance ? (
+              <rect x={m.x - r} y={m.y - r} width={r * 2} height={r * 2} rx={r * 0.35} fill={mark.hex} stroke="#fff" strokeWidth={r * 0.14} />
+            ) : (
+              <circle cx={m.x} cy={m.y} r={r} fill={c.ground} stroke={mark.hex} strokeWidth={r * 0.22} />
+            )}
+            <mark.Icon x={m.x - r * 0.6} y={m.y - r * 0.6} width={r * 1.2} height={r * 1.2} color={isEntrance ? "#fff" : mark.hex} strokeWidth={2.6} />
             {isEntrance && !compact ? (
-              <text x={m.x} y={m.y + r + u * 1.3} fill={c.ink} fontSize={u * 1.15} fontWeight={600} textAnchor="middle">
+              <text x={m.x} y={m.y + r + u * 1.4} fill={c.ink} fontSize={u * 1.2} fontWeight={700} textAnchor="middle">
                 {p.name}
               </text>
             ) : null}
@@ -395,8 +489,7 @@ export function SiteMap({
         );
       })}
 
-      {/* The crowd: every dot in one path */}
-      {/* On a laptop the dots glide between the backend's seconds (where the browser can do it); on a phone they step, to save the battery. */}
+      {/* The crowd. A few thousand dots are one path; about 100,000 are painted on a canvas. */}
       {manyDots && state ? (
         <foreignObject x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="none">
           <CrowdCanvas dots={state.dots} per={dotsPer} box={box} colour={c.dot} />
@@ -406,8 +499,8 @@ export function SiteMap({
         d={dots}
         style={compact || manyDots || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
         stroke={c.dot}
-        strokeWidth={u * (manyDots ? 0.13 : dotsPer > 1 ? 0.3 : 0.42)}
-        strokeLinecap={manyDots ? "square" : "round"}
+        strokeWidth={Math.max(1.2, u * 0.3)}
+        strokeLinecap="round"
         fill="none"
       />
 
@@ -429,11 +522,11 @@ export function SiteMap({
         const p = byId.get(place);
         if (!p) return null;
         const m = centre(p);
-        const r = u * 1.2;
+        const r = u * 1.3 * big;
         return (
-          <g key={place} pointerEvents="none" transform={keepUp(m.x, m.y)}>
+          <g key={place} pointerEvents="none" style={keepUp(m.x, m.y)}>
             <title>{`${count} "too tight" report${count === 1 ? "" : "s"} from ${p.name}`}</title>
-            <circle cx={m.x} cy={m.y} r={r} fill={count >= 3 ? "#b91c1c" : "#fff"} stroke={count >= 3 ? "#fff" : "#b91c1c"} strokeWidth={u * 0.22} />
+            <circle cx={m.x} cy={m.y} r={r} fill={count >= 3 ? "#b91c1c" : "#fff"} stroke={count >= 3 ? "#fff" : "#b91c1c"} strokeWidth={r * 0.18} />
             <text x={m.x} y={m.y} fill={count >= 3 ? "#fff" : "#b91c1c"} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" dominantBaseline="central">
               {count > 99 ? "99+" : count}
             </text>
@@ -444,9 +537,9 @@ export function SiteMap({
       {/* The route */}
       {allRoutes.filter((r) => r.points.length > 1).map((r) => (
         <g key={r.case} pointerEvents="none" fill="none" strokeLinejoin="round" strokeLinecap="round">
-          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={theme === "dark" ? "#000" : "#fff"} strokeWidth={u * (compact ? 1.5 : 1.1)} opacity={0.9} />
-          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={routeHex(r)} strokeWidth={u * (compact ? 0.9 : 0.6)} strokeDasharray={`${u * 1.6} ${u * 1.1}`}>
-            <animate attributeName="stroke-dashoffset" from={u * 2.7} to="0" dur="0.9s" repeatCount="indefinite" />
+          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={theme === "dark" ? "#000" : "#fff"} strokeWidth={u * (compact ? 2.2 : 1.3)} opacity={0.9} />
+          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={routeHex(r)} strokeWidth={u * (compact ? 1.4 : 0.75)} strokeDasharray={`${u * 1.8} ${u * 1.4}`}>
+            <animate attributeName="stroke-dashoffset" from={u * 3.2} to="0" dur="0.9s" repeatCount="indefinite" />
           </polyline>
         </g>
       ))}
@@ -454,52 +547,83 @@ export function SiteMap({
       {/* A chosen spot */}
       {marker ? (
         <g pointerEvents="none">
-          <circle cx={marker.x} cy={marker.y} r={u * 2.4} fill="none" stroke="#fff" strokeWidth={u * 0.35} />
-          <circle cx={marker.x} cy={marker.y} r={u * 0.9} fill="#e23d14" stroke="#fff" strokeWidth={u * 0.3} />
+          <circle cx={marker.x} cy={marker.y} r={u * 2.6 * big} fill="none" stroke="#fff" strokeWidth={u * 0.4 * big} />
+          <circle cx={marker.x} cy={marker.y} r={u * 1.0 * big} fill="#e23d14" stroke="#fff" strokeWidth={u * 0.35 * big} />
         </g>
       ) : null}
 
-      {/* Teams */}
+      {/* Teams: a square badge each, so they never look like a place (circle) or a request (pulsing pin). */}
       {state?.teams.map((t) => {
         const kind = TEAM[t.kind];
         const free = t.status === "free";
-        const r = u * (compact ? 1.3 : 1.05);
+        const me = focusTeam === t.id;
+        const r = u * 1.45 * big * (me ? 1.15 : 1);
         return (
           // The team glides to its new position instead of jumping there each second.
           <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: "transform 1s linear" }}>
-            <g transform={view ? `rotate(${-view.rot})` : undefined}>
-              <title>{`${t.name}: ${free ? "free" : "on a case"}`}</title>
-              {focusTeam === t.id ? <circle r={r * 1.9} fill="none" stroke={kind.hex} strokeWidth={u * 0.25} /> : null}
-              <circle r={r} fill={free ? kind.hex : "#fff"} stroke={free ? "#fff" : kind.hex} strokeWidth={u * 0.22} />
-              <kind.Icon x={-r * 0.62} y={-r * 0.62} width={r * 1.24} height={r * 1.24} color={free ? "#fff" : kind.hex} strokeWidth={2.4} />
-            </g>
+            <title>{`${t.name}: ${free ? "free" : "on a case"}`}</title>
+            {me && following ? (
+              // You, as an arrow that points the way you are going. The map turns under it.
+              <g style={{ transform: `rotate(${-turn}deg)`, transition: "transform 1s linear" }}>
+                <circle r={r * 1.9} fill={kind.hex} opacity={0.22} />
+                <path d={`M0,${-r * 1.5} L${r * 1.15},${r * 1.15} L0,${r * 0.55} L${-r * 1.15},${r * 1.15} Z`} fill="#fff" stroke={kind.hex} strokeWidth={r * 0.28} strokeLinejoin="round" />
+              </g>
+            ) : (
+              <g style={following ? { transform: `rotate(${-turn}deg)`, transition: "transform 1s linear" } : undefined}>
+                {me ? <rect x={-r * 1.5} y={-r * 1.5} width={r * 3} height={r * 3} rx={r * 0.7} fill="none" stroke={kind.hex} strokeWidth={r * 0.2} /> : null}
+                <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={r * 0.45} fill={free ? kind.hex : "#fff"} stroke={free ? "#fff" : kind.hex} strokeWidth={r * 0.18} />
+                <kind.Icon x={-r * 0.62} y={-r * 0.62} width={r * 1.24} height={r * 1.24} color={free ? "#fff" : kind.hex} strokeWidth={2.6} />
+              </g>
+            )}
           </g>
         );
       })}
 
-      {/* Cases: a pin in the case's colour. The ring breathes slowly; it is not a strobe. */}
+      {/* Requests: the largest mark on the map, in the case's colour, with what it is inside.
+          Two rings breathe out slowly; it is not a strobe. */}
       {cases.map((k) => {
         const hex = COLOUR_HEX[k.colour];
-        const r = u * (compact ? 1.4 : 1.15);
+        const r = u * 1.9 * big;
         const picked = selectedCase === k.id;
+        const KindIcon = KIND[k.kind].Icon;
         return (
-          <g key={k.id} onClick={onSelectCase ? () => onSelectCase(k.id) : undefined} style={{ cursor: onSelectCase ? "pointer" : "default" }}>
-            <title>{`${k.id}: ${k.kind}`}</title>
-            {k.status !== "with_person" ? (
-              <circle cx={k.x} cy={k.y} r={r} fill="none" stroke={hex} strokeWidth={u * 0.3}>
-                <animate attributeName="r" values={`${r};${r * 2.6}`} dur="1.8s" repeatCount="indefinite" />
-                <animate attributeName="opacity" values="0.9;0" dur="1.8s" repeatCount="indefinite" />
-              </circle>
+          <g key={k.id} onClick={onSelectCase ? () => { if (!dragged.current) onSelectCase(k.id); } : undefined} style={{ cursor: onSelectCase ? "pointer" : "default", ...keepUp(k.x, k.y) }}>
+            <title>{`${k.id}: ${KIND[k.kind].short}`}</title>
+            {k.status !== "with_person"
+              ? [0, 0.9].map((delay) => (
+                  <circle key={delay} cx={k.x} cy={k.y} r={r} fill={hex} opacity={0}>
+                    <animate attributeName="r" values={`${r};${r * 3.2}`} dur="1.8s" begin={`${delay}s`} repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0.45;0" dur="1.8s" begin={`${delay}s`} repeatCount="indefinite" />
+                  </circle>
+                ))
+              : null}
+            {picked ? <circle cx={k.x} cy={k.y} r={r * 1.55} fill="none" stroke={c.ink} strokeWidth={r * 0.16} /> : null}
+            <circle cx={k.x} cy={k.y} r={r * 1.14} fill={theme === "dark" ? "#000" : "#171b26"} />
+            <circle cx={k.x} cy={k.y} r={r} fill={hex} stroke="#fff" strokeWidth={r * 0.2} />
+            <KindIcon x={k.x - r * 0.6} y={k.y - r * 0.6} width={r * 1.2} height={r * 1.2} color="#fff" strokeWidth={2.6} />
+            {k.urgency === 1 ? (
+              <g>
+                <circle cx={k.x + r * 0.85} cy={k.y - r * 0.85} r={r * 0.48} fill="#c81e1e" stroke="#fff" strokeWidth={r * 0.1} />
+                <text x={k.x + r * 0.85} y={k.y - r * 0.85} fill="#fff" fontSize={r * 0.7} fontWeight={900} textAnchor="middle" dominantBaseline="central">!</text>
+              </g>
             ) : null}
-            {picked ? <circle cx={k.x} cy={k.y} r={r * 1.7} fill="none" stroke={c.ink} strokeWidth={u * 0.22} /> : null}
-            <circle cx={k.x} cy={k.y} r={r} fill={hex} stroke="#fff" strokeWidth={u * 0.28} />
-            <text x={k.x} y={k.y} fill="#fff" fontSize={r * 1.15} fontWeight={800} textAnchor="middle" dominantBaseline="central">
-              {k.urgency === 1 ? "!" : ""}
-            </text>
           </g>
         );
       })}
-      </g>
     </svg>
+
+      {/* Zoom buttons. A wheel, a pinch and a drag work too. */}
+      {!following ? (
+        <div style={{ position: "absolute", right: 10, bottom: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+          {([["+", 1.5], ["−", 1 / 1.5]] as const).map(([label, factor]) => (
+            <button key={label} type="button" aria-label={label === "+" ? "Zoom in" : "Zoom out"}
+              onClick={(e) => { e.stopPropagation(); zoomAt(factor, size.w / 2, size.h / 2); }}
+              style={{ width: 36, height: 36, borderRadius: 8, fontSize: 20, fontWeight: 700, lineHeight: 1, background: theme === "dark" ? "rgba(0,0,0,0.7)" : "#fff", color: theme === "dark" ? "#fff" : "#171b26", border: `1px solid ${theme === "dark" ? "#3a4257" : "#dde2ea"}` }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
