@@ -22,7 +22,7 @@ export const DEMO_STEPS: DemoStep[] = [
   { id: "camera", at: 48, label: "Camera 1 confirms: shoulder to shoulder." },
   { id: "call", at: 60, label: "A fan taps one button." },
   { id: "send", at: 70, label: "The nearest free medic gets the fastest way, not the shortest." },
-  { id: "change", at: 84, label: "The crowd moved. Sylo changes the way." },
+  { id: "change", at: 76, label: "The crowd moved. Sylo changes the way." },
   { id: "arrive", at: 150, label: "The medic is with the person." },
   { id: "found", at: 158, label: "Found by colour and match code." },
   { id: "end", at: 170, label: "" },
@@ -37,8 +37,10 @@ export type DemoActions = {
   openCall(): string | null;
   /** Sends the suggested team, unless the presenter already sent one. */
   send(caseId: string): void;
-  /** Packs a zone on the team's way, so the way changes. True if a zone was packed. */
-  packTheWay(caseId: string): boolean;
+  /** Packs a zone on the team's way, so the way may change. */
+  packTheWay(caseId: string): void;
+  /** True while the team's way has just been changed because of the crowd. */
+  wayChanged(caseId: string): boolean;
   /** True once the team stands by the person. */
   arrived(caseId: string): boolean;
   withPerson(caseId: string): void;
@@ -53,12 +55,12 @@ export type DemoRun = {
   case: string | null;
   /** When the team reached the person, in milliseconds; null before. */
   arrived_at: number | null;
-  /** False when the way could not be changed: that step's line is then skipped. */
+  /** True once the team's way really changed. Until then that step's line is not shown: the story never claims it. */
   changed: boolean;
 };
 
 export function startDemo(now: number): DemoRun {
-  return { started: now, played: 0, case: null, arrived_at: null, changed: true };
+  return { started: now, played: 0, case: null, arrived_at: null, changed: false };
 }
 
 function index(id: DemoStepId): number {
@@ -80,7 +82,7 @@ function play(run: DemoRun, step: DemoStep, now: number, actions: DemoActions) {
   if (step.id === "call") run.case = actions.openCall();
   if (!run.case) return;
   if (step.id === "send") actions.send(run.case);
-  if (step.id === "change") run.changed = actions.packTheWay(run.case);
+  if (step.id === "change") actions.packTheWay(run.case);
   if (step.id === "arrive") {
     actions.withPerson(run.case);
     run.arrived_at = now;
@@ -101,6 +103,8 @@ export function tickDemo(run: DemoRun, now: number, actions: DemoActions): boole
     play(run, step, now, actions);
     run.played += 1;
   }
+  // Between the packing and the arrival, watch for the way to change.
+  if (!run.changed && run.case && run.played === index("change") + 1 && actions.wayChanged(run.case)) run.changed = true;
   return run.played < DEMO_STEPS.length;
 }
 

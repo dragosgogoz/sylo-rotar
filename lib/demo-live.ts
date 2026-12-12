@@ -4,9 +4,9 @@
 
 import { demoReading } from "./ai/cameras.ts";
 import { assignCase, openCase, stepCase } from "./cases.ts";
-import { setStarts, surge } from "./crowd.ts";
+import { crowdLevels, setStarts, surge } from "./crowd.ts";
 import { type DemoActions, type DemoRun, demoView, startDemo, tickDemo } from "./demo-run.ts";
-import type { DemoView } from "./shapes.ts";
+import type { DemoView, Level } from "./shapes.ts";
 import { loadSite, placeAt } from "./site.ts";
 import { book, crowd, reset, routeOf, save, tools, watch } from "./store.ts";
 
@@ -14,8 +14,11 @@ const shelf = globalThis as { __syloDemo?: DemoRun | null };
 
 /** Where the story happens on the real site; on another site the first stage and its nearest field stand in. */
 const STAGE = "main-stage";
-const CALL_ZONE = "main-arena-front-centre";
+/** Just behind the packed front: the straight way from the stage crosses the dense crowd, the way round does not. */
+const CALL_ZONE = "main-arena-mid-centre";
 const CAMERA = "cam-main-front";
+/** The zones that camera watches: the front of the main field. */
+const FRONT = ["main-arena-front-west", "main-arena-front-centre", "main-arena-front-east"];
 /** The headline is the stage's third set. */
 const SETS_TO_HEADLINE = 3;
 /** Invented, like every wristband code in this demo. */
@@ -39,9 +42,14 @@ const actions: DemoActions = {
     quietly(() => {
       for (let i = 0; i < SETS_TO_HEADLINE; i++) setStarts(crowd(), stage, Math.random);
     });
+    // The front fills at once, so the story does not wait three minutes for the walkers.
+    for (const zone of FRONT) quietly(() => surge(crowd(), zone, Math.random));
   },
   cameraReads: () => {
-    demoReading(watch(), CAMERA, 4, Date.now());
+    // The camera agrees with what stands in front of it, and never says less than "shoulder to shoulder".
+    const levels = crowdLevels(crowd());
+    const seen = Math.max(4, ...FRONT.map((zone) => levels[zone] ?? 1)) as Level;
+    demoReading(watch(), CAMERA, seen, Date.now());
   },
   openCall: () => {
     const site = loadSite();
@@ -51,7 +59,7 @@ const actions: DemoActions = {
       const c = openCase(
         book(),
         site,
-        { kind: "collapsed", device: `demo-${Date.now().toString(36)}`, wristband: WRISTBAND, x: zone.x + zone.width * 0.55, y: zone.y + zone.height * 0.45 },
+        { kind: "collapsed", device: `demo-${Date.now().toString(36)}`, wristband: WRISTBAND, x: zone.x + zone.width * 0.5, y: zone.y + zone.height * 0.5 },
         tools(),
       );
       save();
@@ -75,23 +83,29 @@ const actions: DemoActions = {
     const b = book();
     const c = b.cases.find((one) => one.id === id);
     const team = c ? b.teams.find((t) => t.id === c.team) : undefined;
-    if (!c || !team || c.status !== "assigned") return false;
+    if (!c || !team || c.status !== "assigned") return;
     const site = loadSite();
     const points = routeOf(team, c).points;
-    // A public place the team has still to cross, from the middle of what is left; never the person's own zone.
-    const order = [0.5, 0.4, 0.6, 0.3, 0.7].map((share) => points[Math.floor((points.length - 1) * share)]);
+    // A public place the team has still to cross, well ahead of it so the crowd has time to gather; never the person's own zone.
+    const order = [0.7, 0.6, 0.8, 0.5, 0.4].map((share) => points[Math.floor((points.length - 1) * share)]);
     for (const p of order) {
       const place = p ? placeAt(site, p) : null;
       if (!place || place.id === c.place) continue;
       if (!["arena", "junction", "food", "service"].includes(place.type)) continue;
       try {
         surge(crowd(), place.id, Math.random);
-        return true;
+        return;
       } catch {
         continue;
       }
     }
-    return false;
+  },
+  wayChanged: (id) => {
+    const b = book();
+    const c = b.cases.find((one) => one.id === id);
+    const team = c ? b.teams.find((t) => t.id === c.team) : undefined;
+    if (!c || !team || c.status !== "assigned") return false;
+    return routeOf(team, c).changed_because !== null;
   },
   arrived: (id) => {
     const b = book();

@@ -176,7 +176,7 @@ export function SiteMap({
   callout?: { x: number; y: number; node: React.ReactNode } | null;
   onSelectTeam?: (id: string) => void;
   /** Layers to leave out. */
-  hide?: { dots?: boolean; heat?: boolean; poles?: boolean; staff?: boolean; cameras?: boolean };
+  hide?: { dots?: boolean; heat?: boolean; poles?: boolean; staff?: boolean; cameras?: boolean; screens?: boolean };
   /** Places whose level comes from a camera now: their colour is kept on the map. */
   cameraPlaces?: string[];
   /** The cameras, drawn where they stand with what they see. `level` is null when no fresh reading is in use. */
@@ -771,6 +771,21 @@ export function SiteMap({
               <circle cx={pole.x} cy={pole.y} r={u * 0.7} fill="transparent" />
             )}
             <circle cx={pole.x} cy={pole.y} r={r} fill={on ? on.hex : c.plate} stroke={on ? "#fff" : c.sign} strokeWidth={r * (on ? 0.3 : 0.42)} opacity={on ? 1 : 0.8} />
+          </g>
+        );
+      })}
+
+      {/* Public screens: quiet marks; one that shows a message is lit in the message's colour. Not on phones. */}
+      {(hide?.screens || compact ? [] : site.screens ?? []).map((screen) => {
+        const now = state?.screens?.find((one) => one.id === screen.id);
+        const lit = now && now.tone !== "none" ? (now.tone === "medical" ? "#f25146" : "#ffb020") : null;
+        const r = u * (lit ? 0.95 : 0.6);
+        return (
+          <g key={screen.id} style={keepUp(screen.x, screen.y)} {...hint(`Screen · ${screen.label}`, lit && now ? now.message : "Showing festival content")}>
+            <circle cx={screen.x} cy={screen.y} r={u * 0.9} fill="transparent" />
+            {lit ? <circle cx={screen.x} cy={screen.y} r={r * 1.5} fill={lit} opacity={0.22} className="sylo-edge" /> : null}
+            <rect x={screen.x - r} y={screen.y - r * 0.72} width={r * 2} height={r * 1.44} rx={r * 0.22} fill={lit ?? c.plate} stroke={lit ? "#fff" : c.sign} strokeWidth={r * 0.16} opacity={lit ? 1 : 0.85} />
+            <Glyph name="screen" x={screen.x} y={screen.y} size={r * 1.15} colour={lit ? "#0b0e14" : c.sign} weight={2.2} />
           </g>
         );
       })}

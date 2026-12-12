@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEMO_STEPS, type DemoActions, demoView, startDemo, tickDemo } from "./demo-run.ts";
 
-function fake(options: { arrivesAt?: number; opens?: boolean; packs?: boolean } = {}) {
+function fake(options: { arrivesAt?: number; opens?: boolean; changes?: boolean } = {}) {
   const said: string[] = [];
   let now = 0;
   const actions: DemoActions = {
@@ -16,8 +16,8 @@ function fake(options: { arrivesAt?: number; opens?: boolean; packs?: boolean } 
     send: (id) => said.push(`send ${id}`),
     packTheWay: (id) => {
       said.push(`pack ${id}`);
-      return options.packs !== false;
     },
+    wayChanged: () => options.changes === true,
     arrived: () => options.arrivesAt !== undefined && now >= options.arrivesAt * 1000,
     withPerson: (id) => said.push(`with ${id}`),
     close: (id) => said.push(`close ${id}`),
@@ -62,11 +62,16 @@ test("a team that arrives early brings the end forward", () => {
   assert.equal(tickDemo(run, at(120), actions), false);
 });
 
-test("a way that could not be changed is not announced", () => {
-  const { actions, at } = fake({ packs: false });
-  const run = startDemo(0);
-  for (let s = 0; s <= 90; s++) tickDemo(run, at(s), actions);
-  assert.equal(demoView(run)?.step, "send");
+test("a way that did not change is not announced; one that did is", () => {
+  const still = fake();
+  const a = startDemo(0);
+  for (let s = 0; s <= 90; s++) tickDemo(a, still.at(s), still.actions);
+  assert.equal(demoView(a)?.step, "send");
+
+  const moved = fake({ changes: true });
+  const b = startDemo(0);
+  for (let s = 0; s <= 90; s++) tickDemo(b, moved.at(s), moved.actions);
+  assert.equal(demoView(b)?.label, "The crowd moved. Sylo changes the way.");
 });
 
 test("without a call the rest of the story does nothing to the app", () => {

@@ -41,6 +41,9 @@ export const openCase = (kind: CaseKind, device: string, at?: { x: number; y: nu
 /** The crowd's test actions: start or end a set, pack a place, reset everything. */
 export const sim = (body: SimAction) => send<{ ok: true }>("/api/sim", body);
 
+/** Starts or stops the control room's fixed story. */
+export const demo = (action: "start" | "stop") => send<{ ok: true }>("/api/demo", { action });
+
 export const assignCase = (id: string, team: string) => send<Case>(`/api/cases/${id}/assign`, { team });
 
 export const setStatus = (id: string, status: "with_person" | "closed", note?: string, falseAlarm?: boolean) =>

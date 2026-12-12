@@ -155,7 +155,7 @@ export function demoReading(watch: Watch, cameraId: string, level: Level, now: n
     level,
     people_per_m2: level >= 5 ? "4+" : level === 4 ? "2-4" : level === 3 ? "1-2" : "0.5-1",
     confidence: "medium",
-    reason: "Demo reading: the crowd in front of the stage looks shoulder to shoulder.",
+    reason: level >= 5 ? "Demo reading: the crowd in front of the stage is packed, with no gaps to be seen." : "Demo reading: the crowd in front of the stage looks shoulder to shoulder.",
     at: now,
     took_ms: 0,
   };
