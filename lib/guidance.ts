@@ -40,6 +40,9 @@ const MOST_MIDDLE_STEPS = 4;
 const LANDMARK_M = 130;
 /** How far before a zone's edge the "enter" step is said. */
 const ANNOUNCE_M = 25;
+/** A first stretch at least this long gets its own "head west" step. */
+const HEAD_M = 40;
+const BESIDE_M = 60;
 
 function metres(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -74,7 +77,64 @@ function samples(points: Point[]): Point[] {
   return out;
 }
 
-type Run = { place: Place | null; from: Point; to: Point; metres: number; staff: number };
+type Run = { place: Place | null; from: Point; to: Point; metres: number; staff: number; /** Set when the stretch already has its sentence. */ words?: string };
+
+/** The field a zone is part of: "main" for "main-arena-front-east". Null for anything that is not a field's zone. */
+function fieldOf(place: Place | null): string | null {
+  if (!place || place.type !== "arena") return null;
+  const cut = place.id.indexOf("-arena");
+  return cut > 0 ? place.id.slice(0, cut) : null;
+}
+
+/** The words two names start with in common: "Main Field" for "Main Field Front East" and "Main Field Back West". */
+function sharedStart(a: string, b: string): string {
+  const x = a.split(" ");
+  const y = b.split(" ");
+  let n = 0;
+  while (n < x.length && n < y.length && x[n] === y[n]) n++;
+  return x.slice(0, n).join(" ");
+}
+
+/**
+ * Zones of one field walked one after another are one thing to a person on
+ * foot: "Cross Main Field for 260 m, from Front East to Back West".
+ */
+function joinFields(runs: Run[], startOf: Map<Run, number>): Run[] {
+  const out: Run[] = [];
+  let i = 0;
+  while (i < runs.length) {
+    const field = fieldOf(runs[i].place);
+    let j = i + 1;
+    while (field !== null && j < runs.length && fieldOf(runs[j].place) === field) j++;
+    const first = runs[i];
+    const last = runs[j - 1];
+    const name = first.place && last.place ? sharedStart(first.place.name, last.place.name) : "";
+    if (j - i < 2 || !name || !first.place || !last.place) {
+      out.push(first);
+      i++;
+      continue;
+    }
+    let metres = 0;
+    let staff = 0;
+    for (const run of runs.slice(i, j)) {
+      metres += run.metres;
+      staff += run.staff;
+    }
+    const part = (place: Place) => place.name.slice(name.length).trim();
+    const joined: Run = {
+      place: first.place,
+      from: first.from,
+      to: last.to,
+      metres,
+      staff,
+      words: `Cross ${name} for ${round10(metres)} m, from ${part(first.place)} to ${part(last.place)}.`,
+    };
+    startOf.set(joined, startOf.get(first) ?? 0);
+    out.push(joined);
+    i = j;
+  }
+  return out;
+}
 
 function runsAlong(site: Site, points: Point[]): Run[] {
   const runs: Run[] = [];
@@ -158,6 +218,34 @@ function edgeName(zone: Place, p: Point): string {
   return dy < 0 ? "north" : "south";
 }
 
+/** The way from one spot to another as a compass word. North is up on the plan. */
+function compass(from: Point, to: Point): string {
+  const names = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"];
+  const turn = Math.atan2(to.y - from.y, to.x - from.x); // y grows downward
+  return names[((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8];
+}
+
+/** How far a spot is from a place's edge; 0 inside it. */
+function gapTo(place: Place, p: Point): number {
+  const dx = Math.max(place.x - p.x, 0, p.x - (place.x + place.width));
+  const dy = Math.max(place.y - p.y, 0, p.y - (place.y + place.height));
+  return Math.hypot(dx, dy);
+}
+
+/** The nearest place that is not a field or a stage, close enough to be "beside" the spot. */
+function beside(site: Site, p: Point): Place | null {
+  let best: Place | null = null;
+  let bestD = BESIDE_M;
+  for (const place of site.places) {
+    const d = gapTo(place, p);
+    if (d < bestD) {
+      best = place;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
 function round10(m: number): number {
   return Math.max(10, Math.round(m / 10) * 10);
 }
@@ -228,9 +316,10 @@ export function guide(site: Site, points: Point[]): Step[] {
   const person = points[points.length - 1];
   const steps: Step[] = [];
 
+  const near = first.place ? null : beside(site, points[0]);
   steps.push({
     kind: "leave",
-    text: first.place ? `Leave ${first.place.name}.` : "Set off.",
+    text: first.place ? `Leave ${first.place.name}.` : near ? `Set off from beside ${near.name}.` : "Set off.",
     metres: 0,
     from: 0,
     place: first.place?.id ?? null,
@@ -251,7 +340,21 @@ export function guide(site: Site, points: Point[]): Step[] {
     return steps;
   }
 
-  let middle = runs.slice(1, -1);
+  // A long first stretch is a step of its own: which way to head, and toward what.
+  if (first.metres >= HEAD_M) {
+    const toward = runs[1].place;
+    const across = first.place && first.place.type !== "medical" && first.place.type !== "security" ? ` across ${first.place.name}` : "";
+    steps.push({
+      kind: "go",
+      text: `Head ${compass(first.from, first.to)} for ${round10(first.metres)} m${across}${toward ? `, toward ${toward.name}` : ""}.`,
+      metres: Math.round(first.metres),
+      from: 10,
+      place: first.place?.id ?? null,
+      staff: first.staff > first.metres / 2,
+    });
+  }
+
+  let middle = joinFields(runs.slice(1, -1), startOf);
   if (middle.length > MOST_MIDDLE_STEPS) {
     const keep = new Set([...middle].sort((a, b) => b.metres - a.metres).slice(0, MOST_MIDDLE_STEPS));
     middle = middle.filter((r) => keep.has(r));
@@ -259,7 +362,7 @@ export function guide(site: Site, points: Point[]): Step[] {
   for (const run of middle) {
     steps.push({
       kind: "go",
-      text: middleText(site, run),
+      text: run.words ?? middleText(site, run),
       metres: Math.round(run.metres),
       from: Math.round(startOf.get(run) ?? 0),
       place: run.place?.id ?? null,
@@ -270,10 +373,12 @@ export function guide(site: Site, points: Point[]): Step[] {
   const before = runs[runs.length - 2];
   const zone = last.place;
   if (zone) {
-    const from = before.place && before.place.id !== zone.id ? ` from ${before.place.name}` : "";
+    // The place before is named only when no step has just said it.
+    const said = steps[steps.length - 1]?.place;
+    const from = before.place && before.place.id !== zone.id && before.place.id !== said ? `, coming from ${before.place.name}` : "";
     steps.push({
       kind: "enter",
-      text: `Enter ${zone.name}${from}, on its ${edgeName(zone, last.from)} side.`,
+      text: `Enter ${zone.name} on its ${edgeName(zone, last.from)} side${from}.`,
       metres: 0,
       // Said a little before the edge, so the team is ready for it.
       from: Math.max(0, Math.round(lastStart - ANNOUNCE_M)),
