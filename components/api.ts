@@ -25,7 +25,9 @@ export async function getSite(): Promise<Site> {
   return r.json();
 }
 
-export const openCase = (kind: CaseKind, device: string) => send<Case>("/api/cases", { kind, device });
+/** `place` is for tests only: it puts the caller in that place. Without it the backend decides. */
+export const openCase = (kind: CaseKind, device: string, place?: string) =>
+  send<Case>("/api/cases", place ? { kind, device, place } : { kind, device });
 
 export const assignCase = (id: string, team: string) => send<Case>(`/api/cases/${id}/assign`, { team });
 

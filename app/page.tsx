@@ -9,10 +9,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Flashlight, Phone } from "lucide-react";
-import type { CaseKind, Colour, FanView } from "@/lib/shapes";
+import type { CaseKind, Colour, FanView, Place } from "@/lib/shapes";
 import { CASE_KINDS } from "@/lib/shapes";
 import { usePoll } from "@/components/usePoll";
-import { openCase, setBlink } from "@/components/api";
+import { getSite, openCase, setBlink, setStatus } from "@/components/api";
 import { COLOUR_HEX, KIND } from "@/components/labels";
 
 const DEVICE_KEY = "sylo.device";
@@ -41,12 +41,20 @@ export default function Participant() {
   const [caseId, setCaseId] = useState<string | null>(null);
   const [sending, setSending] = useState<CaseKind | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Test mode (the address ends in ?test): pick where the caller stands.
+  const [places, setPlaces] = useState<Place[] | null>(null);
+  const [place, setPlace] = useState("");
 
   useEffect(() => {
     // Read once, after the page is in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCaseId(localStorage.getItem(CASE_KEY));
     setReady(true);
+    if (new URLSearchParams(window.location.search).has("test")) {
+      getSite()
+        .then((site) => setPlaces(site.places.filter((p) => p.type === "arena" || p.type === "junction" || p.type === "food" || p.type === "service")))
+        .catch(() => {});
+    }
   }, []);
 
   const { data: view, error } = usePoll<FanView>(caseId ? `/api/cases/${caseId}` : null);
@@ -59,7 +67,7 @@ export default function Participant() {
   async function ask(kind: CaseKind) {
     setSending(kind);
     setProblem(null);
-    const answer = await openCase(kind, deviceId());
+    const answer = await openCase(kind, deviceId(), place || undefined);
     setSending(null);
     if (!answer.ok) {
       setProblem(answer.error);
@@ -76,6 +84,17 @@ export default function Participant() {
       <Shell>
         <h1 className="text-2xl font-bold leading-tight">Need help?</h1>
         <p className="mt-1 text-[#aab3c5]">One tap. A festival team comes to you.</p>
+        {places ? (
+          <label className="mt-4 block rounded-xl bg-[#1c2230] px-4 py-3 text-sm ring-1 ring-[#ffb020]">
+            <span className="font-semibold text-[#ffb020]">Test mode: where are you?</span>
+            <select value={place} onChange={(e) => setPlace(e.target.value)} className="mt-2 min-h-[44px] w-full rounded-lg bg-[#0b0e14] px-3 text-base text-white">
+              <option value="">Let the control page decide</option>
+              {places.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <div className="mt-5 flex flex-col gap-3">
           {CASE_KINDS.map((kind) => {
             const k = KIND[kind];
@@ -131,6 +150,15 @@ function Status({ view, offline, onForget }: { view: FanView; offline: string | 
   const lit = useBlink(blinking);
   const flash = useFlash(blinking, lit);
   const lines = c.status === "open" || c.status === "assigned" ? WAITING_LINES[c.kind] : undefined;
+  // Cancelling takes two taps, so a pocket cannot do it.
+  const [sure, setSure] = useState(false);
+  const [cancelWords, setCancelWords] = useState<string | null>(null);
+
+  async function cancel() {
+    const answer = await setStatus(c.id, "closed", "Cancelled by the caller");
+    if (answer.ok) onForget();
+    else setCancelWords(answer.error);
+  }
 
   if (c.status === "closed") {
     return (
@@ -187,6 +215,21 @@ function Status({ view, offline, onForget }: { view: FanView; offline: string | 
         ) : null}
         {flash.note ? <p className="text-center text-sm opacity-80">{flash.note}</p> : null}
         {offline ? <p className="text-center text-sm opacity-80">{offline}</p> : null}
+        {cancelWords ? <p className="text-center text-sm opacity-80">{cancelWords}</p> : null}
+        {c.status === "with_person" ? null : sure ? (
+          <div className="flex gap-3">
+            <button onClick={cancel} className="min-h-[52px] flex-1 rounded-2xl bg-black/80 px-3 text-base font-semibold text-white ring-1 ring-white/40">
+              Yes, cancel my call
+            </button>
+            <button onClick={() => setSure(false)} className="min-h-[52px] flex-1 rounded-2xl bg-white px-3 text-base font-semibold text-black">
+              Keep it
+            </button>
+          </div>
+        ) : (
+          <button onClick={() => setSure(true)} className="min-h-[44px] w-full text-base underline opacity-80">
+            I don&apos;t need help any more
+          </button>
+        )}
       </div>
     </div>
   );
