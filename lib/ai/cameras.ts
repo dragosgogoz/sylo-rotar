@@ -43,7 +43,18 @@ export type Watch = {
   readings: { [cameraId: string]: Reading & { at: number; took_ms: number } };
   busy: { [cameraId: string]: boolean };
   errors: { [cameraId: string]: string };
+  /** The last few raw levels per camera, newest last, used to steady the level. */
+  recent?: { [cameraId: string]: { level: Level; at: number }[] };
 };
+
+/** One frame can be misread, so the level in use is the middle of the last three (the higher one of two). */
+const STEADY_OVER = 3;
+const STEADY_MS = 120_000;
+
+function steady(levels: Level[]): Level {
+  const sorted = [...levels].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
 
 export function newWatch(): Watch {
   return { readings: {}, busy: {}, errors: {} };
@@ -61,7 +72,12 @@ export async function readFrame(watch: Watch, camera: Camera, jpeg: Buffer, grad
   const started = now();
   try {
     const reading = await grader(jpeg);
-    watch.readings[camera.id] = { ...reading, at: now(), took_ms: now() - started };
+    const at = now();
+    const recent = ((watch.recent ??= {})[camera.id] ??= []);
+    recent.push({ level: reading.level, at });
+    const kept = recent.filter((r) => at - r.at <= STEADY_MS).slice(-STEADY_OVER);
+    watch.recent[camera.id] = kept;
+    watch.readings[camera.id] = { ...reading, level: steady(kept.map((r) => r.level)), at, took_ms: at - started };
     delete watch.errors[camera.id];
   } catch (e) {
     watch.errors[camera.id] = (e as Error).message;

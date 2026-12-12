@@ -97,3 +97,17 @@ test("a failed reading keeps the last good one and says what went wrong", async 
   assert.equal(view.error, "no answer");
   assert.equal(view.busy, false);
 });
+
+test("one odd frame does not move the level: the middle of the last three is used", async () => {
+  const watch = newWatch();
+  const camera = cam;
+  let t = 0;
+  const answers: Level[] = [4, 2, 4, 4, 5];
+  const seen: Level[] = [];
+  for (const level of answers) {
+    t += 15_000;
+    await readFrame(watch, camera, Buffer.from("x"), async () => ({ level, people_per_m2: "2-4", confidence: "low", reason: "r" }), () => t);
+    seen.push(watch.readings[camera.id].level);
+  }
+  assert.deepEqual(seen, [4, 4, 4, 4, 4]);
+});
