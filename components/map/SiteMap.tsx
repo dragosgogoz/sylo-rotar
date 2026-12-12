@@ -14,7 +14,42 @@ import { COLOUR_HEX, KIND, STATUS, TEAM } from "@/components/labels";
 
 /** The walkable layer: one character per square. '#' blocked, '.' public, 'e' emergency lane, 's' staff only. */
 export type Walkable = { cell: number; cols: number; rows: number; grid: string[] };
-export type SiteWithGround = Site & { walkable?: Walkable };
+/** A Sylo: a tall pole with a light on top, at a fixed spot on the site. */
+export type Pole = { id: string; label: string; x: number; y: number };
+export type SiteWithGround = Site & { walkable?: Walkable; poles?: Pole[] };
+
+/** How close to a team's way a pole must stand to light up, in metres. */
+const POLE_REACH = 25;
+/** How fast the running light travels along the poles, in metres a second, and how long one round takes. */
+const LIGHT_SPEED = 90;
+const LIGHT_ROUND = 2.4;
+
+/** The poles along a way: each with how far it is from the end of the way, so the light can run towards the person. */
+function polesAlong(poles: Pole[], points: Point[]): { pole: Pole; toEnd: number }[] {
+  if (points.length < 2) return [];
+  const after: number[] = new Array(points.length).fill(0); // metres from each point to the end
+  for (let i = points.length - 2; i >= 0; i--) {
+    after[i] = after[i + 1] + Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+  }
+  const out: { pole: Pole; toEnd: number }[] = [];
+  for (const pole of poles) {
+    let best = Infinity;
+    let toEnd = 0;
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      const len2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+      const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((pole.x - a.x) * (b.x - a.x) + (pole.y - a.y) * (b.y - a.y)) / len2));
+      const d = Math.hypot(pole.x - (a.x + (b.x - a.x) * t), pole.y - (a.y + (b.y - a.y) * t));
+      if (d < best) {
+        best = d;
+        toEnd = after[i] - Math.sqrt(len2) * t;
+      }
+    }
+    if (best <= POLE_REACH) out.push({ pole, toEnd });
+  }
+  return out;
+}
 
 type Theme = "light" | "dark";
 
@@ -96,13 +131,16 @@ function CrowdCanvas({ dots, per, box, colour }: { dots: Point[]; per: number; b
       const t = Math.min(1, (performance.now() - since.current) / 1000);
       ctx.clearRect(0, 0, el.width, el.height);
       ctx.fillStyle = colour;
+      // Each dot is faint, so the picture reads like real density: calm ground is a light sprinkle,
+      // and only where people stand shoulder to shoulder do the dots pile up into a dark mass.
+      ctx.globalAlpha = 0.42;
       for (let i = 0; i < b.length; i++) {
         const x = ((a[i].x + (b[i].x - a[i].x) * t) - box.x) * scale;
         const y = ((a[i].y + (b[i].y - a[i].y) * t) - box.y) * scale;
-        ctx.fillRect(x, y, 1.6, 1.6);
+        ctx.fillRect(x, y, 1.4, 1.4);
         for (let j = 1; j < per; j++) {
           const o = SPREAD[(i * 131 + j * 17) % SPREAD.length];
-          ctx.fillRect(x + o[0] * reach, y + o[1] * reach, 1.6, 1.6);
+          ctx.fillRect(x + o[0] * reach, y + o[1] * reach, 1.4, 1.4);
         }
       }
     };
@@ -402,6 +440,17 @@ export function SiteMap({
     return k ? COLOUR_HEX[k.colour] : "#e23d14";
   };
 
+  // The Sylo poles. Those along the way of a team that is going to a caller are lit in the case's colour.
+  // The way starts where the team is now, so a pole the team has passed goes dark by itself.
+  const lit = new Map<string, { hex: string; toEnd: number }>();
+  for (const r of allRoutes) {
+    const k = cases.find((one) => one.id === r.case);
+    if (!k || k.status !== "assigned" || !k.blink) continue;
+    for (const { pole, toEnd } of polesAlong(site.poles ?? [], r.points)) {
+      if (!lit.has(pole.id)) lit.set(pole.id, { hex: COLOUR_HEX[k.colour], toEnd });
+    }
+  }
+
   function pick(e: React.MouseEvent<SVGSVGElement>) {
     if (!onPickPoint || dragged.current) return;
     const matrix = e.currentTarget.getScreenCTM();
@@ -594,6 +643,22 @@ export function SiteMap({
           </polyline>
         </g>
       ))}
+
+      {/* Sylo poles: quiet dots. Along a team's way they light up one after another, towards the person. */}
+      <style>{`@keyframes sylo-light { 0% { opacity: 0.95; transform: scale(1); } 45% { opacity: 0; transform: scale(2.6); } 100% { opacity: 0; transform: scale(2.6); } }`}</style>
+      {(site.poles ?? []).map((pole) => {
+        const on = lit.get(pole.id);
+        const r = u * (on ? 0.85 * big : compact ? 0.5 : 0.36);
+        return (
+          <g key={pole.id} {...hint(`Sylo ${pole.label}`, on ? "Lit: on a team's way" : "Light pole")}>
+            {on ? (
+              <circle cx={pole.x} cy={pole.y} r={r} fill={on.hex}
+                style={{ transformBox: "fill-box", transformOrigin: "center", animation: `sylo-light ${LIGHT_ROUND}s linear infinite`, animationDelay: `${-(on.toEnd / LIGHT_SPEED) % LIGHT_ROUND}s` }} />
+            ) : null}
+            <circle cx={pole.x} cy={pole.y} r={r} fill={on ? on.hex : theme === "dark" ? "#0b0e14" : "#fff"} stroke={on ? "#fff" : theme === "dark" ? "#7b869c" : "#6b778c"} strokeWidth={r * (on ? 0.28 : 0.4)} />
+          </g>
+        );
+      })}
 
       {/* A chosen spot */}
       {marker ? (

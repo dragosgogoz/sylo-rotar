@@ -7,14 +7,14 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { QrCode, RotateCcw, TriangleAlert, UsersRound, X } from "lucide-react";
+import { MapPinPlus, QrCode, RotateCcw, TriangleAlert, UsersRound, X } from "lucide-react";
 import { toast } from "sonner";
-import type { Case, Route, State, Team, TeamKind } from "@/lib/shapes";
+import type { Case, CaseKind, Route, State, Team, TeamKind } from "@/lib/shapes";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { usePoll } from "@/components/usePoll";
-import { assignCase, getSite, setStatus, sim } from "@/components/api";
+import { assignCase, getSite, openCase, setStatus, sim } from "@/components/api";
 import { placeAt } from "@/components/steps";
 import { ago, COLOUR_HEX, KIND, minutesText, STATUS, TEAM, URGENCY } from "@/components/labels";
 
@@ -91,6 +91,20 @@ export default function Hub() {
     const answer = await sim(body);
     if (answer.ok) toast.success(said);
     else toast.error(answer.error);
+  }
+
+  // A test call placed by hand: pick the kind, then tap the map where the participant stands.
+  // It is a normal call from then on: a card on the left, where a team is sent.
+  const [testKind, setTestKind] = useState<CaseKind | null>(null);
+  async function testCallAt(p: { x: number; y: number }) {
+    if (!testKind) return;
+    // Each test call is its own made-up phone, so several can be open at once.
+    const answer = await openCase(testKind, `test-${Date.now().toString(36)}`, p);
+    if (answer.ok) {
+      toast.success(`Test call placed: ${KIND[testKind].short}. Send a team from its card.`);
+      setPicked(answer.data.id);
+      setTestKind(null);
+    } else toast.error(answer.error);
   }
 
   function packAt(p: { x: number; y: number }) {
@@ -212,12 +226,12 @@ export default function Hub() {
         {/* Map */}
         <main className="relative min-w-0 flex-1 bg-[#e3e6ec]">
           {site ? (
-            <SiteMap site={site} state={state} routes={routes} selectedCase={picked} onSelectCase={packing ? undefined : (id) => setPicked(picked === id ? null : id)} onPickPoint={packing ? packAt : undefined} dotsPer={DOTS_PER} className="h-full w-full" />
+            <SiteMap site={site} state={state} routes={routes} selectedCase={picked} onSelectCase={packing || testKind ? undefined : (id) => setPicked(picked === id ? null : id)} onPickPoint={testKind ? testCallAt : packing ? packAt : undefined} dotsPer={DOTS_PER} className="h-full w-full" />
           ) : (
             <div className="grid h-full place-items-center text-[#4d5b6e]">Loading the site…</div>
           )}
           <Legend perDot={(state?.people_per_dot ?? 100) / DOTS_PER} />
-          <div className="absolute right-4 top-4 flex items-center gap-2 rounded-lg border border-[#dde2ea] bg-white/95 px-2.5 py-1.5 text-sm">
+          <div className="absolute right-4 top-4 flex max-w-[calc(100%-2rem)] flex-wrap items-center justify-end gap-2 rounded-lg border border-[#dde2ea] bg-white/95 px-2.5 py-1.5 text-sm">
             <span className="text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">Simulation</span>
             <select value={theStage} onChange={(e) => setStage(e.target.value)} className="h-7 rounded-md border border-[#dde2ea] bg-white px-1.5" aria-label="Stage">
               {stages.map((s) => (
@@ -226,7 +240,16 @@ export default function Hub() {
             </select>
             <Button size="sm" variant="outline" onClick={() => simulate({ action: "set_starts", stage: theStage }, "The set starts")}>Set starts</Button>
             <Button size="sm" variant="outline" onClick={() => simulate({ action: "set_ends", stage: theStage }, "The set ends")}>Set ends</Button>
-            <Button size="sm" variant={packing ? "default" : "outline"} onClick={() => setPacking(!packing)}>
+            <select value={testKind ?? ""} onChange={(e) => { setTestKind((e.target.value || null) as CaseKind | null); setPacking(false); }}
+              className={`h-7 rounded-md border px-1.5 ${testKind ? "border-[#e23d14] bg-[#e23d14] text-white" : "border-[#dde2ea] bg-white"}`} aria-label="Place a test call">
+              <option value="">{testKind ? "Cancel the test call" : "Test call…"}</option>
+              <option value="collapsed">Medical: collapsed</option>
+              <option value="hurt">Medical: hurt or sick</option>
+              <option value="unsafe">Security: feels unsafe</option>
+              <option value="lost">Steward: lost someone</option>
+            </select>
+            {testKind ? <span className="flex items-center gap-1 font-medium text-[#e23d14]"><MapPinPlus className="size-4" /> Tap the map where the participant is</span> : null}
+            <Button size="sm" variant={packing ? "default" : "outline"} onClick={() => { setPacking(!packing); setTestKind(null); }}>
               <UsersRound /> {packing ? "Tap a zone to pack it" : "Pack a zone"}
             </Button>
             <Button size="sm" variant="outline" onClick={() => simulate({ action: "reset" }, "Everything is reset")} aria-label="Reset everything">
@@ -234,7 +257,7 @@ export default function Hub() {
             </Button>
           </div>
           {route && pickedCase ? (
-            <div className="absolute left-4 top-4 max-w-sm rounded-lg border border-[#dde2ea] bg-white px-3.5 py-2.5 text-sm">
+            <div className="absolute left-4 top-16 max-w-sm rounded-lg border border-[#dde2ea] bg-white px-3.5 py-2.5 text-sm">
               <div className="font-semibold">{teamName(route.team)} → {placeName(route.zone)}</div>
               <div className="text-[#4d5b6e]">{minutesText(route.minutes)} · enter from {placeName(route.entry)}</div>
               {route.changed_because ? <div className="mt-1 font-medium text-[#9a5b00]">{route.changed_because}</div> : null}
@@ -384,6 +407,7 @@ function Legend({ perDot }: { perDot: number }) {
       </span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#cdd5e3]" /> Staff only</span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#ffdcae]" /> Emergency lane</span>
+      <span className="flex items-center gap-1"><span className="inline-block size-2.5 rounded-full border-2 border-[#6b778c] bg-white" /> Sylo pole</span>
       <span>{perDot >= 3 ? `Each dot: ${Math.round(perDot)} people` : "About 100,000 dots"}</span>
     </div>
   );
