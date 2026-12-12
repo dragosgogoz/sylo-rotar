@@ -1,7 +1,6 @@
 # STATE
 
 - **2026-12-12:** Repo created by the Cretzu session as an empty skeleton. No application code yet.
-- **Next step (Rotar):** write the idea in `README.md`, fix the stack and the folder ownership in `CLAUDE.md`, then start the first branch `rotar/<what>`.
 - **2026-12-12, 16:05:** The idea is fixed: the help line for a festival crowd. The plan is in `docs/PLAN.md`; the idea is in `README.md`; stack and folder ownership are in `CLAUDE.md`. Still no application code.
 - **2026-12-12, later:** Rotar decided: no site data is copied from the first repo; the site is new, for 150,000 people at the peak. The work is split: Dragoș does the frontend and the festival schematic (`data/site.json`), Rotar does the backend, then the two are joined. The working sheets are `docs/FRONTEND.md` and `docs/BACKEND.md`; both end with the same contract. `CLAUDE.md` and `docs/PLAN.md` are updated to match. Still no application code.
 - **Open:** `STATE.md` has no record that Dragoș agreed to the change of direction or that a mentor has heard the idea (questions at the end of the plan). The contract and the starting numbers in the two sheets (plan size, 1,500 dots of 100 people, team counts) were drafted by the Rotar session and are not yet checked by Dragoș.
@@ -22,6 +21,10 @@
 - **The map could not be merged alone:** with `data/site.json` present and no `data/teams.json`, `/api/state` answers 500. That is why it went in through `rotar/site-data`.
 - **Seen on the real map, not changed:** starting the main stage's 90,000 set fills the three front zones to level 5 in about 75 seconds and leaves the mid, back and far zones at level 1, because the front zones alone hold the whole set at the fill target of 5 people per m². The "packed" case in issue 2 (mid zones at 5, back at 4) does not happen by itself yet.
 - **Port 3000 on Rotar's Mac** is held by the server of the other folder (`Hackstage Sylo /hackstage-2026`). Stop it, or run this app on another port.
-- **Still open:** issues 1, 3 and 4 are not closed or answered on GitHub. Issue 2 (the route on the walkable grid, R3) is not started: the route is still the straight line, so it does not bend and `changed_because` stays null. No secure public link yet (R4).
-- **Next step (Rotar):** the route on the walkable grid (issue 2), then the secure link.
 - **Next step (Cretzu):** `git pull`, `npm install`, `npm run dev`; delete the local test copies of `data/teams.json` and `data/schedule.json` before pulling.
+- **2026-12-12, the route on the walkable grid (branch `rotar/route`, issue 2):** `lib/route.ts` searches the site's walkable ground square by square; the crowd's level slows each square; staff ground is always 80 m a minute. The contract gained `Site.walkable` and new meanings for `stops`, `entry` and `metres_in` (branch `rotar/contract-walkable`, both sheets). 69 tests pass. Against the numbers in issue 2: 4.8 / 13.9, 5.4 / 20.1 and 2.6 / 16.3 minutes, empty / packed (theirs: 4.7 / 13.8, 5.4 / 20.1, 2.6 / 16.3). One search takes under a millisecond.
+- **The route does not flap:** the way in use is kept unless a new one takes under 80% of its time. Seen on the built app: with a case in the main field and the 90,000 set started, the way of `medic-2` moved from the front zone to the toilets by NIBIRU after about 30 seconds, and `changed_because` read "Medical Post Stage East is now at level 3. The new way goes through Toilets and Water NIBIRU." for ten seconds.
+- **Not decided, from issue 2:** level 5 stays at 6 m a minute (the table in `lib/route.ts`). The crowd level per square (`State.heat`) and the clock that plays a whole night are for after the draft.
+- **A case's `minutes` is set when it is assigned and does not follow the route afterwards;** the route's own `minutes` does.
+- **Still open:** issues 1 to 4 are not closed or answered on GitHub. No secure public link yet (R4).
+- **Next step (Rotar):** the secure public link, then the 90-second recording for the draft.
