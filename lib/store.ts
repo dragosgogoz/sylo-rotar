@@ -4,8 +4,11 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Book, type TeamSeed, type Tools, checkTeams, newBook } from "./cases.ts";
-import { type Crowd, type SetRow, dotIn, newCrowd, stepCrowd } from "./crowd.ts";
-import { travelMinutes } from "./route.ts";
+import { type Crowd, type SetRow, crowdLevels, dotIn, newCrowd, stepCrowd } from "./crowd.ts";
+import {
+  type Field, type Kept, fieldTo, groundOf, keepOrChange, minutesFrom, squareOf, straightMinutes, straightRoute, wayFrom,
+} from "./route.ts";
+import type { Case, Route, Team } from "./shapes.ts";
 import { loadSite, usingPlaceholder } from "./site.ts";
 
 // Kept on globalThis so every address, and every reload in development, shares one Book and one Crowd.
@@ -14,6 +17,8 @@ const shelf = globalThis as {
   __syloCrowd?: Crowd;
   __syloCrowdAt?: number;
   __syloWarned?: { [placeId: string]: string };
+  __syloFields?: Map<number, { at: number; field: Field }>;
+  __syloRoutes?: Map<string, { at: number; kept: Kept }>;
 };
 
 /** The crowd takes one step a second. After a long pause it does not try to catch up on all of it. */
@@ -122,14 +127,70 @@ export function reset() {
   shelf.__syloCrowd = freshCrowd();
   shelf.__syloCrowdAt = Date.now();
   shelf.__syloWarned = {};
+  shelf.__syloFields = new Map();
+  shelf.__syloRoutes = new Map();
   save();
+}
+
+/** The route is worked out again every five seconds, not on every request. */
+const ROUTE_EVERY_MS = 5000;
+
+/**
+ * The times from everywhere to a person, at the crowd's levels now. One search
+ * serves every team, and it is kept for five seconds, so a screen asking once a
+ * second does not start a search each time.
+ */
+function fieldFor(c: Case, now: number): Field | null {
+  const ground = groundOf(loadSite());
+  if (!ground) return null;
+  const fields = (shelf.__syloFields ??= new Map());
+  for (const [key, one] of fields) if (now - one.at >= ROUTE_EVERY_MS) fields.delete(key);
+  const goal = squareOf(ground, c);
+  const known = fields.get(goal);
+  if (known) return known.field;
+  const field = fieldTo(ground, crowdLevels(crowd()), c);
+  fields.set(goal, { at: now, field });
+  return field;
+}
+
+/** Minutes for a team to reach a case, over the walkable ground and through the crowd as it is now. */
+export function travel(team: Team, c: Case): number {
+  const ground = groundOf(loadSite());
+  const field = fieldFor(c, Date.now());
+  if (!ground || !field) return straightMinutes(team, c);
+  const minutes = minutesFrom(ground, field, team);
+  return Number.isFinite(minutes) ? minutes : straightMinutes(team, c);
+}
+
+/** The way for a case's team, kept from one request to the next so it does not flap. */
+export function routeOf(team: Team, c: Case): Route {
+  const ground = groundOf(loadSite());
+  if (!ground) return straightRoute(team, c);
+  const now = Date.now();
+  const routes = (shelf.__syloRoutes ??= new Map());
+  // Forget the ways of cases that no longer have a team on the way.
+  const b = book();
+  for (const id of routes.keys()) {
+    if (!b.cases.some((one) => one.id === id && one.status === "assigned")) routes.delete(id);
+  }
+  const known = routes.get(c.id);
+  if (known && known.kept.route.team === team.id && now - known.at < ROUTE_EVERY_MS) {
+    const route = known.kept.route;
+    return now < known.kept.why_until ? route : { ...route, changed_because: null };
+  }
+  const levels = crowdLevels(crowd());
+  const best = wayFrom(ground, fieldTo(ground, levels, c), team);
+  if (!best) return straightRoute(team, c);
+  const kept = keepOrChange(ground, levels, known ? known.kept : null, best, team, c, now);
+  routes.set(c.id, { at: now, kept });
+  return kept.route;
 }
 
 export function tools(): Tools {
   return {
     now: () => new Date(),
     random: Math.random,
-    travel: travelMinutes,
+    travel,
     dotIn: (place) => dotIn(crowd(), place, Math.random),
   };
 }
