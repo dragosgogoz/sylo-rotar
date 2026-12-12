@@ -45,7 +45,34 @@ const RAMP: { [T in Theme]: { at: number; rgb: [number, number, number]; alpha: 
     { at: 4.6, rgb: [200, 30, 30], alpha: 0.95 },
   ],
 };
-const DOT: { [T in Theme]: string } = { dark: "#eef1f7", light: "#171b26" };
+/** The colour of a person, by how crowded it is around them: pale where it is calm, towards red where it is packed. */
+const DOT_STOPS: { [T in Theme]: { at: number; rgb: [number, number, number] }[] } = {
+  dark: [
+    { at: 0.5, rgb: [226, 232, 242] },
+    { at: 1.5, rgb: [240, 222, 150] },
+    { at: 3, rgb: [246, 172, 110] },
+    { at: 4.8, rgb: [247, 118, 100] },
+  ],
+  light: [
+    { at: 0.5, rgb: [40, 46, 60] },
+    { at: 1.5, rgb: [120, 92, 10] },
+    { at: 3, rgb: [170, 78, 16] },
+    { at: 4.8, rgb: [170, 24, 24] },
+  ],
+};
+/** One colour for each quarter of a person per square metre, 0 to 6. */
+const DOT: { [T in Theme]: string[] } = { dark: [], light: [] };
+for (const theme of ["dark", "light"] as const) {
+  const stops = DOT_STOPS[theme];
+  for (let step = 0; step <= 24; step++) {
+    const density = step / 4;
+    let i = 1;
+    while (i < stops.length - 1 && density > stops[i].at) i += 1;
+    const t = Math.min(1, Math.max(0, (density - stops[i - 1].at) / (stops[i].at - stops[i - 1].at)));
+    const mixed = stops[i - 1].rgb.map((from, c) => Math.round(from + (stops[i].rgb[c] - from) * t));
+    DOT[theme].push(`rgb(${mixed.join(",")})`);
+  }
+}
 
 /** The colour for a number of people per square metre: [red, green, blue, alpha], each 0 to 255. */
 function heatOf(theme: Theme, density: number, out: Uint8ClampedArray, at: number) {
@@ -145,9 +172,18 @@ function patches(people: Uint16Array, cols: number, rows: number, cell: number):
 const SPOTS = 600;
 const SPOT_X = new Float32Array(SPOTS);
 const SPOT_Y = new Float32Array(SPOTS);
-for (let i = 0; i < SPOTS; i++) {
-  SPOT_X[i] = (0.5 + (i + 1) * 0.7548776662466927) % 1;
-  SPOT_Y[i] = (0.5 + (i + 1) * 0.5698402909980532) % 1;
+/** A small push off that even spot, different for every person, so a crowd does not look like a woven cloth. */
+const NUDGE_X = new Float32Array(SPOTS);
+const NUDGE_Y = new Float32Array(SPOTS);
+{
+  let seed = 20261212;
+  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648 - 0.5;
+  for (let i = 0; i < SPOTS; i++) {
+    SPOT_X[i] = (0.5 + (i + 1) * 0.7548776662466927) % 1;
+    SPOT_Y[i] = (0.5 + (i + 1) * 0.5698402909980532) % 1;
+    NUDGE_X[i] = next();
+    NUDGE_Y[i] = next();
+  }
 }
 
 /** A number from 0 to 1 that is always the same for the same square. */
@@ -256,15 +292,14 @@ export function CrowdCanvas({
     const k = Math.min(perMetre * sharp, 2600 / Math.max(wide, high));
     el.width = Math.max(1, Math.round(wide * k));
     el.height = Math.max(1, Math.round(high * k));
-    const size = Math.max(1.3 * (k / perMetre), 0.42 * k); // a person is about 0.4 m across; never under a pixel and a bit
-    const room = Math.max(4, ((cell * k) / (size * 1.25)) ** 2); // dots that fit in a square without touching
+    const size = Math.max(1.15 * (k / perMetre), 0.3 * k); // a person from above, drawn a little small; never under a screen pixel
+    const room = Math.max(4, ((cell * k) / (size * 1.5)) ** 2); // dots that fit in a square with air between them
     const start = performance.now();
 
     const paint = () => {
       const { counts: n, teams: crews } = live.current;
       const t = (performance.now() - start) / 1000;
       ctx.clearRect(0, 0, el.width, el.height);
-      ctx.fillStyle = DOT[theme];
       // If the picture would hold too many dots, every square shows the same share of its people.
       let wanted = 0;
       for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) wanted += Math.min(n[r * cols + c], room, SPOTS);
@@ -276,8 +311,11 @@ export function CrowdCanvas({
           if (here === 0) continue;
           const draw = Math.max(1, Math.round(Math.min(here, room, SPOTS) * share));
           const density = here / (cell * cell);
-          // Where not everyone can be drawn, the dots that are drawn are stronger.
-          ctx.globalAlpha = Math.min(1, 0.5 + 0.12 * density + 0.12 * Math.min(3, here / draw - 1));
+          ctx.fillStyle = DOT[theme][Math.min(24, Math.round(density * 4))];
+          ctx.globalAlpha = 0.9;
+          // Each person keeps to their own patch of the square: the more people, the smaller the patch.
+          const patch = 0.7 / Math.sqrt(draw);
+          const turn = Math.floor(chance(square, 4) * SPOTS);
           const shiftX = chance(square, 1);
           const shiftY = chance(square, 2);
           const phase = chance(square, 3) * 6.283;
@@ -291,8 +329,9 @@ export function CrowdCanvas({
             }
           }
           for (let i = 0; i < draw; i++) {
-            let x = (c + ((SPOT_X[i] + shiftX) % 1)) * cell + sway * Math.sin(t * 0.7 + phase + i * 2.4);
-            let y = (r + ((SPOT_Y[i] + shiftY) % 1)) * cell + sway * Math.cos(t * 0.55 + phase + i * 1.7);
+            const j = (i + turn) % SPOTS;
+            let x = (c + ((SPOT_X[i] + shiftX + NUDGE_X[j] * patch + 1) % 1)) * cell + sway * Math.sin(t * 0.7 + phase + i * 2.4);
+            let y = (r + ((SPOT_Y[i] + shiftY + NUDGE_Y[j] * patch + 1) % 1)) * cell + sway * Math.cos(t * 0.55 + phase + i * 1.7);
             if (crew) {
               const dx = x - crew.x;
               const dy = y - crew.y;

@@ -123,7 +123,7 @@ As built in `lib/crowd.ts`. People are not followed one by one: each square of t
 - Four in ten of the 150,000 are on the site at the start. The rest are outside; they come in through the `entrance` places, in waves, when a set needs them.
 - `set_starts`: takes the stage's next set from the schedule. Its expected crowd makes for the front row of that stage: people on the site first, arrivals after. They press forward until it is too tight for them, so the front fills first and is the densest, and the back stays looser.
 - `set_ends`: the crowd sets off for food, water or another stage. A tenth goes home through the entrances; after the stage's last set of the night, half.
-- `surge`: the people nearest the named place press into it until it is packed, and stay about 90 steps.
+- `surge`: the people nearest the named place press into it until it is packed, and stay about 150 steps. If the site does not hold enough people for a large place, more come in.
 - `caller_zone`: remember the place; a case that arrives with no location is put where the crowd stands there.
 - `reset`: the starting crowd, no cases, every team free at its post.
 - One step a second, on the server, so every screen sees the same crowd. The crowd is stepped when `GET /api/state` is asked for, by the seconds since the last time (20 steps at most), so it stands still while no screen is open.

@@ -210,7 +210,7 @@ test("after an early set only a few go home", () => {
   assert.ok(onSite(crowd) < during && onSite(crowd) > during - 1000, `${onSite(crowd)} of ${during}`);
 });
 
-test("a surge packs the named place, and lets go after a minute and a half", () => {
+test("a surge packs the named place, and lets go after two and a half minutes", () => {
   const { crowd, random } = make();
   setStarts(crowd, "stage", random);
   run(crowd, random, 150);
@@ -218,7 +218,7 @@ test("a surge packs the named place, and lets go after a minute and a half", () 
   surge(crowd, "plaza", random);
   run(crowd, random, 60);
   assert.equal(crowdLevels(crowd)["plaza"], 5);
-  run(crowd, random, 150);
+  run(crowd, random, 220);
   assert.ok(crowdLevels(crowd)["plaza"] < 5, JSON.stringify(crowdLevels(crowd)));
 });
 

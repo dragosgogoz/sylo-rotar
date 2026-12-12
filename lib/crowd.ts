@@ -99,7 +99,7 @@ export const CAP = 5.5;
 /** On open ground, the share of a square's walkers that reach the next square in a step: all of them, 10 m a second. */
 const MOVE = 1;
 const STEADY_OVER_STEPS = 5;
-const SURGE_HOLD_STEPS = 90;
+const SURGE_HOLD_STEPS = 150;
 const SURGE_DENSITY = 4.7;
 /** A walker counts a metre through a crowd as longer: this much more for each person per square metre. */
 const THICK_COUNTS = 0.5;
@@ -597,7 +597,7 @@ export function stepCrowd(crowd: Crowd, random: Random) {
   crowd.layers = crowd.layers.filter((layer) => {
     if (layer.kind !== "surge" || crowd.step < layer.until) return true;
     turn(layer, stand, 1);
-    return false;
+    return false; // those still outside for it stay outside
   });
 
   arrive(crowd);
@@ -691,7 +691,7 @@ export function setEnds(crowd: Crowd, stageId: string, random: Random) {
   turn(layer, crowd.layers[0], 1);
 }
 
-/** Packs one place: the people around it press in, and hold for a minute and a half. */
+/** Packs one place: the people around it press in, and hold for two and a half minutes. */
 export function surge(crowd: Crowd, placeId: string, random: Random) {
   void random;
   const p = crowd.site.places.findIndex((place) => place.id === placeId);
@@ -720,6 +720,8 @@ export function surge(crowd: Crowd, placeId: string, random: Random) {
       need -= some;
     }
   }
+  // A place too large for the people on the site: more come in for it.
+  if (need > 0) layer.arriving += Math.min(need, free(crowd));
 }
 
 /** People per square metre on every square of the ground, as the route search wants them. */
