@@ -142,10 +142,19 @@ export function checkSite(input: unknown): string[] {
 
 let loaded: Site | null = null;
 
+function realSiteFile(): string {
+  return path.join(process.cwd(), "data", "site.json");
+}
+
+/** True while there is no data/site.json and the small placeholder site is in use. */
+export function usingPlaceholder(): boolean {
+  return !existsSync(realSiteFile());
+}
+
 /** The site in use: data/site.json if it exists, the placeholder if not. Throws if it breaks a rule. */
 export function loadSite(): Site {
   if (loaded) return loaded;
-  const real = path.join(process.cwd(), "data", "site.json");
+  const real = realSiteFile();
   const file = existsSync(real) ? real : path.join(process.cwd(), "data", "site.placeholder.json");
   let site: unknown;
   try {

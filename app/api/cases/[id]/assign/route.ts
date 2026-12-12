@@ -1,19 +1,14 @@
-import { exampleCase } from "@/lib/examples";
-import { fail, readBody } from "@/lib/http";
+import { assignCase } from "@/lib/cases";
+import { answer, readBody } from "@/lib/http";
+import { book, save, tools } from "@/lib/store";
 
 // POST /api/cases/<id>/assign: the hub's choice of team.
-// Skeleton: checks the body and answers with the example case, assigned.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await readBody(request);
-  if (!body || typeof body.team !== "string" || body.team === "") {
-    return fail(400, `"team" must be a team id.`);
-  }
-  return Response.json({
-    ...exampleCase(id),
-    status: "assigned",
-    team: body.team,
-    minutes: 3.2,
-    assigned_at: new Date().toISOString(),
+  return answer(() => {
+    const c = assignCase(book(), id, body, tools());
+    save();
+    return c;
   });
 }
