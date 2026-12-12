@@ -9,7 +9,7 @@
 
 import { useId, useMemo } from "react";
 import { DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
-import type { Case, Place, Route, Site, State } from "@/lib/shapes";
+import type { Place, Point, Route, Site, State } from "@/lib/shapes";
 import { COLOUR_HEX, TEAM } from "@/components/labels";
 
 /** The walkable layer: one character per square. '#' blocked, '.' public, 'e' emergency lane, 's' staff only. */
@@ -28,7 +28,7 @@ const PALETTE: { [T in Theme]: { outside: string; ground: string; staff: string;
     stageInk: "#ffffff",
     ink: "#171b26",
     dot: "rgba(23,27,38,0.55)",
-    heat: ["", "#d6ebd2", "#ffe58f", "#ffb561", "#f97843", "#e02424"],
+    heat: ["", "#cfe8c9", "#fde272", "#fda94f", "#f4622a", "#c81e1e"],
   },
   dark: {
     outside: "#0b0e14",
@@ -103,6 +103,10 @@ export function SiteMap({
   route,
   selectedCase,
   onSelectCase,
+  routes,
+  onPickPoint,
+  marker,
+  dotsPer = 5,
   focusTeam,
   theme = "light",
   compact = false,
@@ -114,6 +118,14 @@ export function SiteMap({
   route?: Route | null;
   selectedCase?: string | null;
   onSelectCase?: (id: string) => void;
+  /** More routes to draw, one per case on the way (the admin map). */
+  routes?: Route[];
+  /** A tap on the map, in metres on the site plan. */
+  onPickPoint?: (p: Point) => void;
+  /** A chosen spot to mark. */
+  marker?: Point | null;
+  /** How many small dots to draw for each dot the backend sends. The people are the same; they are only drawn finer. */
+  dotsPer?: number;
   /** A team to ring, so a responder finds itself. */
   focusTeam?: string | null;
   theme?: Theme;
@@ -172,9 +184,17 @@ export function SiteMap({
   const dots = useMemo(() => {
     if (!state) return "";
     let d = "";
-    for (const p of state.dots) d += `M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`;
+    state.dots.forEach((p, i) => {
+      d += `M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`;
+      // The extra dots sit around the real one, at a fixed place for each, so they do not flicker.
+      for (let j = 1; j < dotsPer; j++) {
+        const angle = (i * 7 + j) * 2.399963;
+        const far = 4 + ((i * 13 + j * 29) % 11);
+        d += `M${(p.x + Math.cos(angle) * far).toFixed(1)},${(p.y + Math.sin(angle) * far).toFixed(1)}h0`;
+      }
+    });
     return d;
-  }, [state]);
+  }, [state, dotsPer]);
 
   const u = Math.max(box.w, box.h) / 100; // one hundredth of the drawing: sizes follow the site, not the screen
   // "Too tight" reports are drawn as one count per place, not as a pin each.
@@ -183,14 +203,27 @@ export function SiteMap({
   for (const k of state?.cases ?? []) {
     if (k.kind === "tight" && k.status !== "closed") tight.set(k.place, (tight.get(k.place) ?? 0) + 1);
   }
-  const routeCase: Case | undefined = route ? cases.find((k) => k.id === route.case) : undefined;
-  const routeHex = routeCase ? COLOUR_HEX[routeCase.colour] : "#e23d14";
+  const allRoutes = [...(routes ?? []).filter((r) => r.case !== route?.case), ...(route ? [route] : [])];
+  const routeHex = (r: Route) => {
+    const k = cases.find((one) => one.id === r.case);
+    return k ? COLOUR_HEX[k.colour] : "#e23d14";
+  };
+
+  function pick(e: React.MouseEvent<SVGSVGElement>) {
+    if (!onPickPoint) return;
+    const svg = e.currentTarget;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    onPickPoint({ x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10 });
+  }
 
   return (
     <svg
       viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
       className={className}
-      style={{ background: c.outside, display: "block" }}
+      style={{ background: c.outside, display: "block", cursor: onPickPoint ? "crosshair" : undefined }}
+      onClick={onPickPoint ? pick : undefined}
       role="img"
       aria-label={`Map of ${site.name}`}
     >
@@ -241,10 +274,10 @@ export function SiteMap({
       {site.places.map((p) => {
         const level = state?.level[p.id] ?? 1;
         if (p.type === "arena") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.5} fill={c.heat[level]} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.5} fill={c.heat[level]} style={{ transition: "fill 1.2s ease" }} />;
         }
         if (level >= 3 && p.type !== "stage" && p.type !== "backstage" && p.type !== "gate") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.8} fill={c.heat[level]} opacity={0.75} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.8} fill={c.heat[level]} opacity={0.75} style={{ transition: "fill 1.2s ease" }} />;
         }
         return null;
       })}
@@ -297,7 +330,15 @@ export function SiteMap({
       })}
 
       {/* The crowd: every dot in one path */}
-      <path d={dots} stroke={c.dot} strokeWidth={u * 0.42} strokeLinecap="round" fill="none" />
+      {/* On a laptop the dots glide between the backend's seconds (where the browser can do it); on a phone they step, to save the battery. */}
+      <path
+        d={dots}
+        style={compact || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
+        stroke={c.dot}
+        strokeWidth={u * (dotsPer > 1 ? 0.3 : 0.42)}
+        strokeLinecap="round"
+        fill="none"
+      />
 
       {/* Warnings */}
       {state?.warnings.map((w) => {
@@ -330,12 +371,20 @@ export function SiteMap({
       })}
 
       {/* The route */}
-      {route && route.points.length > 1 ? (
-        <g pointerEvents="none" fill="none" strokeLinejoin="round" strokeLinecap="round">
-          <polyline points={route.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={theme === "dark" ? "#000" : "#fff"} strokeWidth={u * (compact ? 1.5 : 1.1)} opacity={0.9} />
-          <polyline points={route.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={routeHex} strokeWidth={u * (compact ? 0.9 : 0.6)} strokeDasharray={`${u * 1.6} ${u * 1.1}`}>
+      {allRoutes.filter((r) => r.points.length > 1).map((r) => (
+        <g key={r.case} pointerEvents="none" fill="none" strokeLinejoin="round" strokeLinecap="round">
+          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={theme === "dark" ? "#000" : "#fff"} strokeWidth={u * (compact ? 1.5 : 1.1)} opacity={0.9} />
+          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={routeHex(r)} strokeWidth={u * (compact ? 0.9 : 0.6)} strokeDasharray={`${u * 1.6} ${u * 1.1}`}>
             <animate attributeName="stroke-dashoffset" from={u * 2.7} to="0" dur="0.9s" repeatCount="indefinite" />
           </polyline>
+        </g>
+      ))}
+
+      {/* A chosen spot */}
+      {marker ? (
+        <g pointerEvents="none">
+          <circle cx={marker.x} cy={marker.y} r={u * 2.4} fill="none" stroke="#fff" strokeWidth={u * 0.35} />
+          <circle cx={marker.x} cy={marker.y} r={u * 0.9} fill="#e23d14" stroke="#fff" strokeWidth={u * 0.3} />
         </g>
       ) : null}
 
@@ -345,11 +394,14 @@ export function SiteMap({
         const free = t.status === "free";
         const r = u * (compact ? 1.3 : 1.05);
         return (
-          <g key={t.id} transform={keepUp(t.x, t.y)}>
-            <title>{`${t.name}: ${free ? "free" : "on a case"}`}</title>
-            {focusTeam === t.id ? <circle cx={t.x} cy={t.y} r={r * 1.9} fill="none" stroke={kind.hex} strokeWidth={u * 0.25} /> : null}
-            <circle cx={t.x} cy={t.y} r={r} fill={free ? kind.hex : "#fff"} stroke={free ? "#fff" : kind.hex} strokeWidth={u * 0.22} />
-            <kind.Icon x={t.x - r * 0.62} y={t.y - r * 0.62} width={r * 1.24} height={r * 1.24} color={free ? "#fff" : kind.hex} strokeWidth={2.4} />
+          // The team glides to its new position instead of jumping there each second.
+          <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: "transform 1s linear" }}>
+            <g transform={view ? `rotate(${-view.rot})` : undefined}>
+              <title>{`${t.name}: ${free ? "free" : "on a case"}`}</title>
+              {focusTeam === t.id ? <circle r={r * 1.9} fill="none" stroke={kind.hex} strokeWidth={u * 0.25} /> : null}
+              <circle r={r} fill={free ? kind.hex : "#fff"} stroke={free ? "#fff" : kind.hex} strokeWidth={u * 0.22} />
+              <kind.Icon x={-r * 0.62} y={-r * 0.62} width={r * 1.24} height={r * 1.24} color={free ? "#fff" : kind.hex} strokeWidth={2.4} />
+            </g>
           </g>
         );
       })}

@@ -9,11 +9,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Flashlight, Phone } from "lucide-react";
-import type { CaseKind, Colour, FanView, Place } from "@/lib/shapes";
+import type { CaseKind, Colour, FanView, Point } from "@/lib/shapes";
 import { CASE_KINDS } from "@/lib/shapes";
 import { usePoll } from "@/components/usePoll";
 import { getSite, openCase, setBlink, setStatus } from "@/components/api";
 import { COLOUR_HEX, KIND } from "@/components/labels";
+import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
+import { placeAt } from "@/components/steps";
 
 const DEVICE_KEY = "sylo.device";
 const CASE_KEY = "sylo.case";
@@ -42,8 +44,22 @@ export default function Participant() {
   const [sending, setSending] = useState<CaseKind | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // Test mode (the address ends in ?test): pick where the caller stands.
-  const [places, setPlaces] = useState<Place[] | null>(null);
-  const [place, setPlace] = useState("");
+  const [testSite, setTestSite] = useState<SiteWithGround | null>(null);
+  const [spot, setSpot] = useState<Point | null>(null);
+  const [spotWords, setSpotWords] = useState<string | null>(null);
+
+  function pickSpot(p: Point) {
+    if (!testSite) return;
+    // Only ground the public can walk on: '.' or an emergency lane.
+    const w = testSite.walkable;
+    const cell = w ? w.grid[Math.floor(p.y / w.cell)]?.[Math.floor(p.x / w.cell)] : ".";
+    if (cell !== "." && cell !== "e") {
+      setSpotWords("The public cannot stand there. Tap the light ground.");
+      return;
+    }
+    setSpot(p);
+    setSpotWords(null);
+  }
 
   useEffect(() => {
     // Read once, after the page is in the browser.
@@ -51,9 +67,7 @@ export default function Participant() {
     setCaseId(localStorage.getItem(CASE_KEY));
     setReady(true);
     if (new URLSearchParams(window.location.search).has("test")) {
-      getSite()
-        .then((site) => setPlaces(site.places.filter((p) => p.type === "arena" || p.type === "junction" || p.type === "food" || p.type === "service")))
-        .catch(() => {});
+      getSite().then(setTestSite).catch(() => {});
     }
   }, []);
 
@@ -67,7 +81,7 @@ export default function Participant() {
   async function ask(kind: CaseKind) {
     setSending(kind);
     setProblem(null);
-    const answer = await openCase(kind, deviceId(), place || undefined);
+    const answer = await openCase(kind, deviceId(), spot ?? undefined);
     setSending(null);
     if (!answer.ok) {
       setProblem(answer.error);
@@ -84,16 +98,19 @@ export default function Participant() {
       <Shell>
         <h1 className="text-2xl font-bold leading-tight">Need help?</h1>
         <p className="mt-1 text-[#aab3c5]">One tap. A festival team comes to you.</p>
-        {places ? (
-          <label className="mt-4 block rounded-xl bg-[#1c2230] px-4 py-3 text-sm ring-1 ring-[#ffb020]">
-            <span className="font-semibold text-[#ffb020]">Test mode: where are you?</span>
-            <select value={place} onChange={(e) => setPlace(e.target.value)} className="mt-2 min-h-[44px] w-full rounded-lg bg-[#0b0e14] px-3 text-base text-white">
-              <option value="">Let the control page decide</option>
-              {places.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </label>
+        {testSite ? (
+          <div className="mt-4 rounded-xl bg-[#1c2230] p-3 ring-1 ring-[#ffb020]">
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="font-semibold text-[#ffb020]">Test mode: tap the map where you are</span>
+              {spot ? <button className="underline" onClick={() => setSpot(null)}>Clear</button> : null}
+            </div>
+            <div className="mt-2 overflow-hidden rounded-lg">
+              <SiteMap site={testSite} state={null} theme="dark" compact onPickPoint={pickSpot} marker={spot} className="aspect-square w-full" />
+            </div>
+            <p className="mt-2 text-sm text-[#aab3c5]">
+              {spotWords ?? (spot ? `You are in ${placeAt(testSite, spot)?.name ?? "open ground"}. Now pick what you need.` : "No spot picked: the control page decides where you are.")}
+            </p>
+          </div>
         ) : null}
         <div className="mt-5 flex flex-col gap-3">
           {CASE_KINDS.map((kind) => {
@@ -172,7 +189,7 @@ function Status({ view, offline, onForget }: { view: FanView; offline: string | 
   return (
     <div
       className="flex min-h-dvh flex-col px-5 pb-8 pt-6"
-      style={{ background: blinking && lit ? hex : "#0b0e14", color: blinking && lit ? "#000" : "#fff" }}
+      style={{ background: blinking && lit ? hex : "#0b0e14", color: blinking && lit ? "#000" : "#fff", transition: "background-color 140ms ease, color 140ms ease" }}
     >
       <div className="flex items-center justify-between text-sm opacity-80">
         <span>{KIND[c.kind].short}</span>
@@ -210,7 +227,7 @@ function Status({ view, offline, onForget }: { view: FanView; offline: string | 
         ) : null}
         {blinking && flash.offered ? (
           <button onClick={flash.toggle} className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-black/80 px-4 text-lg font-semibold text-white">
-            <Flashlight className="size-5" aria-hidden /> {flash.on ? "Turn my flash off" : "Use my flash too"}
+            <Flashlight className="size-5" aria-hidden /> {flash.on ? "Turn my flash off" : "Turn my flash on"}
           </button>
         ) : null}
         {flash.note ? <p className="text-center text-sm opacity-80">{flash.note}</p> : null}
@@ -277,15 +294,19 @@ function useFlash(active: boolean, lit: boolean) {
     setOn(false);
   }
 
-  async function toggle() {
-    if (on) return stop();
+  function toggle() {
+    if (on) stop();
+    else start(false);
+  }
+
+  async function start(quiet: boolean) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
       const t = stream.getVideoTracks()[0];
       const can = (t.getCapabilities?.() ?? {}) as { torch?: boolean };
       if (!can.torch) {
         t.stop();
-        setNote("This phone does not let a web page use the flash. Your screen is enough.");
+        setNote(quiet ? null : "This phone does not let a web page use the flash. Your screen is enough.");
         setOffered(false);
         return;
       }
@@ -293,9 +314,21 @@ function useFlash(active: boolean, lit: boolean) {
       setOn(true);
       setNote(null);
     } catch {
-      setNote("The flash needs the camera's permission.");
+      setNote(quiet ? null : "The flash needs the camera's permission.");
     }
   }
+
+  // The light starts by itself with the blinking, once. The phone asks for the camera; "no" just leaves the screen blinking alone.
+  const tried = useRef(false);
+  const begin = useRef(start);
+  useEffect(() => {
+    begin.current = start;
+  });
+  useEffect(() => {
+    if (!active || !offered || tried.current) return;
+    tried.current = true;
+    begin.current(true);
+  }, [active, offered]);
 
   // Follow the screen.
   useEffect(() => {

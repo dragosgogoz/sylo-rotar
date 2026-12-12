@@ -1,7 +1,7 @@
 // Calls to the backend's addresses. Each gives the answer, or the backend's
 // own plain words when it refuses (400, 404, 409).
 
-import type { Case, CaseKind, Site } from "@/lib/shapes";
+import type { Case, CaseKind, SimAction, Site } from "@/lib/shapes";
 
 export type Answer<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
 
@@ -25,9 +25,12 @@ export async function getSite(): Promise<Site> {
   return r.json();
 }
 
-/** `place` is for tests only: it puts the caller in that place. Without it the backend decides. */
-export const openCase = (kind: CaseKind, device: string, place?: string) =>
-  send<Case>("/api/cases", place ? { kind, device, place } : { kind, device });
+/** `at` is for tests only: the caller's spot, in metres on the site plan. Without it the backend decides. */
+export const openCase = (kind: CaseKind, device: string, at?: { x: number; y: number }) =>
+  send<Case>("/api/cases", at ? { kind, device, x: at.x, y: at.y } : { kind, device });
+
+/** The crowd's test actions: start or end a set, pack a place, reset everything. */
+export const sim = (body: SimAction) => send<{ ok: true }>("/api/sim", body);
 
 export const assignCase = (id: string, team: string) => send<Case>(`/api/cases/${id}/assign`, { team });
 
