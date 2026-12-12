@@ -7,11 +7,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Navigation } from "lucide-react";
+import { ArrowLeft, ArrowUp, CornerUpLeft, CornerUpRight, MapPin, Maximize2, Navigation } from "lucide-react";
 import type { Case, Route, State } from "@/lib/shapes";
 import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { usePoll } from "@/components/usePoll";
 import { assignCase, getSite, setStatus } from "@/components/api";
+import { routeSteps, stepWords } from "@/components/steps";
 import { ago, COLOUR_HEX, KIND, minutesText, TEAM, URGENCY } from "@/components/labels";
 
 export default function Responder() {
@@ -132,6 +133,8 @@ function OnCall({ mine, route, site, state, teamId, placeName }: {
 }) {
   const [note, setNote] = useState("");
   const [said, setSaid] = useState<string | null>(null);
+  const [wide, setWide] = useState(false); // the whole site instead of the zoomed way
+  const steps = useMemo(() => (route && site ? routeSteps(route, site) : []), [route, site]);
   const k = KIND[mine.kind];
   const hex = COLOUR_HEX[mine.colour];
   const minutes = route?.minutes ?? mine.minutes;
@@ -186,9 +189,36 @@ function OnCall({ mine, route, site, state, teamId, placeName }: {
         {mine.note ? <p className="mt-3 rounded-xl bg-[#1c2230] px-4 py-3 text-lg">{mine.note}</p> : null}
 
         {site ? (
-          <div className="mt-4 overflow-hidden rounded-2xl ring-1 ring-[#2f3850]">
-            <SiteMap site={site} state={state} route={mine.status === "assigned" ? route : null} selectedCase={mine.id} focusTeam={teamId} theme="dark" compact className="aspect-square w-full" />
+          <div className="relative mt-4 overflow-hidden rounded-2xl ring-1 ring-[#2f3850]">
+            <SiteMap site={site} state={state} route={mine.status === "assigned" ? route : null} selectedCase={mine.id} focusTeam={teamId} theme="dark" compact follow={!wide} className="aspect-square w-full" />
+            {mine.status === "assigned" && route ? (
+              <button onClick={() => setWide(!wide)} className="absolute right-2 top-2 flex items-center gap-1.5 rounded-lg bg-black/70 px-3 py-2 text-sm font-semibold text-white">
+                {wide ? <Navigation className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
+                {wide ? "My way" : "Whole site"}
+              </button>
+            ) : null}
+            {mine.status === "assigned" && route && !wide ? (
+              <div className="absolute bottom-2 left-2 rounded-lg bg-black/70 px-2.5 py-1 text-xs text-white">Your way ahead points up</div>
+            ) : null}
           </div>
+        ) : null}
+
+        {mine.status === "assigned" && steps.length > 0 ? (
+          <ol className="mt-3 space-y-1.5">
+            {steps.map((step, i) => {
+              const Icon = step.turn === "left" ? CornerUpLeft : step.turn === "right" ? CornerUpRight : ArrowUp;
+              return (
+                <li key={i} className="flex items-center gap-3 rounded-xl bg-[#1c2230] px-3 py-2.5 text-lg">
+                  <Icon className="size-6 shrink-0" aria-hidden />
+                  <span>{stepWords(step)}</span>
+                </li>
+              );
+            })}
+            <li className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-lg font-semibold text-black" style={{ background: hex }}>
+              <MapPin className="size-6 shrink-0" aria-hidden />
+              <span>The person is here{mine.blink ? `: look for the ${mine.colour} phone` : ""}</span>
+            </li>
+          </ol>
         ) : null}
 
         <div className="mt-auto pt-5">

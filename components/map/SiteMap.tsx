@@ -106,6 +106,7 @@ export function SiteMap({
   focusTeam,
   theme = "light",
   compact = false,
+  follow = false,
   className,
 }: {
   site: SiteWithGround;
@@ -118,11 +119,43 @@ export function SiteMap({
   theme?: Theme;
   /** For phones: no small icons, thicker route. */
   compact?: boolean;
+  /** For a responder on the way: zoom on the route and turn the map so the way ahead points up. */
+  follow?: boolean;
   className?: string;
 }) {
   const soft = useId().replace(/[^a-zA-Z0-9]/g, "");
   const c = PALETTE[theme];
-  const box = useMemo(() => frame(site), [site]);
+  const whole = useMemo(() => frame(site), [site]);
+
+  // Follow mode: turn the drawing around the team so the first stretch of the
+  // route points up, then frame the whole route.
+  const view = useMemo(() => {
+    const pts = route?.points ?? [];
+    if (!follow || pts.length < 2) return null;
+    const p0 = pts[0];
+    let ahead = pts[1];
+    let walked = 0;
+    for (let i = 1; i < pts.length; i++) {
+      walked += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      ahead = pts[i];
+      if (walked >= 40) break;
+    }
+    const rot = -90 - (Math.atan2(ahead.y - p0.y, ahead.x - p0.x) * 180) / Math.PI;
+    const cos = Math.cos((rot * Math.PI) / 180);
+    const sin = Math.sin((rot * Math.PI) / 180);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      const x = p0.x + (p.x - p0.x) * cos - (p.y - p0.y) * sin;
+      const y = p0.y + (p.x - p0.x) * sin + (p.y - p0.y) * cos;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    const size = Math.max(x1 - x0, y1 - y0, 120) + 90;
+    return { rot, cx: p0.x, cy: p0.y, box: { x: (x0 + x1) / 2 - size / 2, y: (y0 + y1) / 2 - size / 2, w: size, h: size } };
+  }, [follow, route]);
+  const box = view?.box ?? whole;
+  /** Keeps a label or an icon upright when the map is turned. */
+  const keepUp = (x: number, y: number) => (view ? `rotate(${-view.rot} ${x} ${y})` : undefined);
   const byId = useMemo(() => new Map(site.places.map((p) => [p.id, p])), [site]);
 
   // The ground never changes, so it is worked out once.
@@ -171,6 +204,8 @@ export function SiteMap({
           <feGaussianBlur stdDeviation="4" />
         </filter>
       </defs>
+
+      <g transform={view ? `rotate(${view.rot} ${view.cx} ${view.cy})` : undefined}>
 
       {/* Ground */}
       {ground ? (
@@ -227,7 +262,7 @@ export function SiteMap({
               <rect x={p.x} y={p.y} width={p.width} height={p.height} rx={u * 0.4} fill={c.stage} stroke={theme === "dark" ? "#3a4257" : "none"} strokeWidth={u * 0.1} />
               <text x={m.x} y={m.y} fill={c.stageInk} fontWeight={700} textAnchor="middle" dominantBaseline="central"
                 fontSize={upright ? Math.min(u * 1.5, p.width * 0.42, (p.height / p.name.length) * 1.7) : size}
-                transform={upright ? `rotate(-90 ${m.x} ${m.y})` : undefined}>
+                transform={keepUp(m.x, m.y) ?? (upright ? `rotate(-90 ${m.x} ${m.y})` : undefined)}>
                 {p.name}
               </text>
             </g>
@@ -248,7 +283,7 @@ export function SiteMap({
         if (compact && !isEntrance) return null;
         const r = isEntrance ? u * 1.25 : u * 0.9;
         return (
-          <g key={p.id}>
+          <g key={p.id} transform={keepUp(m.x, m.y)}>
             <title>{p.name}</title>
             <circle cx={m.x} cy={m.y} r={r} fill={mark.hex} opacity={isEntrance ? 1 : 0.85} />
             <mark.Icon x={m.x - r * 0.6} y={m.y - r * 0.6} width={r * 1.2} height={r * 1.2} color="#fff" strokeWidth={2.4} />
@@ -284,7 +319,7 @@ export function SiteMap({
         const m = centre(p);
         const r = u * 1.2;
         return (
-          <g key={place} pointerEvents="none">
+          <g key={place} pointerEvents="none" transform={keepUp(m.x, m.y)}>
             <title>{`${count} "too tight" report${count === 1 ? "" : "s"} from ${p.name}`}</title>
             <circle cx={m.x} cy={m.y} r={r} fill={count >= 3 ? "#b91c1c" : "#fff"} stroke={count >= 3 ? "#fff" : "#b91c1c"} strokeWidth={u * 0.22} />
             <text x={m.x} y={m.y} fill={count >= 3 ? "#fff" : "#b91c1c"} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" dominantBaseline="central">
@@ -310,7 +345,7 @@ export function SiteMap({
         const free = t.status === "free";
         const r = u * (compact ? 1.3 : 1.05);
         return (
-          <g key={t.id}>
+          <g key={t.id} transform={keepUp(t.x, t.y)}>
             <title>{`${t.name}: ${free ? "free" : "on a case"}`}</title>
             {focusTeam === t.id ? <circle cx={t.x} cy={t.y} r={r * 1.9} fill="none" stroke={kind.hex} strokeWidth={u * 0.25} /> : null}
             <circle cx={t.x} cy={t.y} r={r} fill={free ? kind.hex : "#fff"} stroke={free ? "#fff" : kind.hex} strokeWidth={u * 0.22} />
@@ -341,6 +376,7 @@ export function SiteMap({
           </g>
         );
       })}
+      </g>
     </svg>
   );
 }
