@@ -789,7 +789,7 @@ export function SiteMap({
     </div>
     </div>
 
-      {tip ? (
+      {tip && !callout ? (
         <div style={{ position: "absolute", left: Math.min(tip.x + 14, Math.max(0, size.w - 230)), top: Math.max(4, tip.y - 54), maxWidth: 220, pointerEvents: "none", zIndex: 5, background: chrome === "glass" ? "rgba(16,20,29,0.86)" : "#171b26", backdropFilter: chrome === "glass" ? "blur(12px)" : undefined, color: "#fff", borderRadius: chrome === "glass" ? 10 : 8, padding: "6px 10px", fontSize: 13, lineHeight: 1.3, boxShadow: "0 0 0 1px rgba(255,255,255,0.15)" }}>
           <div style={{ fontWeight: 700 }}>{tip.title}</div>
           {tip.more ? <div style={{ opacity: 0.8 }}>{tip.more}</div> : null}

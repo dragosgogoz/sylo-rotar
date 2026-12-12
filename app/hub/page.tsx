@@ -208,19 +208,18 @@ export default function Hub() {
   // A zone that has just been warned about is said out loud in the sentence at the top, for a few seconds.
   const warned = useRef<Set<string> | null>(null);
   const warnedIds = warnings.map((w) => w.place).join(",");
-  const [flash, setFlash] = useState<string | null>(null);
+  const [flashed, setFlashed] = useState<{ place: string; until: number } | null>(null);
+  const nowMs = state ? Date.parse(state.now) : 0;
   useEffect(() => {
-    if (!state) return;
+    if (!nowMs) return;
     const ids = warnedIds ? warnedIds.split(",") : [];
     const before = warned.current;
     warned.current = new Set(ids);
     if (!before) return;
     const fresh = ids.find((id) => !before.has(id));
-    if (!fresh) return;
-    setFlash(fresh);
-    const timer = setTimeout(() => setFlash(null), 7000);
-    return () => clearTimeout(timer);
-  }, [warnedIds, state]);
+    if (fresh) setFlashed({ place: fresh, until: nowMs + 7000 });
+  }, [warnedIds, nowMs]);
+  const flash = flashed && nowMs < flashed.until ? flashed.place : null;
 
   // Esc closes what is open, innermost first.
   useEffect(() => {
@@ -340,7 +339,7 @@ export default function Hub() {
     return null;
   })();
 
-  const focus = armed ? null : pickedCase ? { key: `case-${pickedCase.id}`, x: pickedCase.x, y: pickedCase.y, zoom: 2.1, cx: hasStack ? 0.6 : 0.5, cy: 0.52 } : null;
+  const focus = armed ? null : pickedCase ? { key: `case-${pickedCase.id}`, x: pickedCase.x, y: pickedCase.y, zoom: 1.8, cx: hasStack ? 0.6 : 0.5, cy: 0.52 } : null;
   const alerts = warnings.length + tight.length;
 
   return (
@@ -550,7 +549,7 @@ export default function Hub() {
                       {([["dots", "Crowd"], ["heat", "Crowd level colours"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"]] as const).map(([key, label]) => (
                         <label key={key} className="flex cursor-pointer items-center justify-between gap-6 rounded-lg px-1 py-2 text-sm hover:bg-white/5">
                           {label}
-                          <Switch checked={!hide[key]} onCheckedChange={(on) => setHide({ ...hide, [key]: !on })} className="data-checked:bg-[#e23d14]" />
+                          <Switch checked={!hide[key]} onCheckedChange={(on) => setHide({ ...hide, [key]: !on })} className="data-checked:bg-[#e23d14] data-unchecked:bg-white/15 [&>span]:!bg-white" />
                         </label>
                       ))}
                     </div>
@@ -652,7 +651,7 @@ function Fold({ open, children }: { open: boolean; children: React.ReactNode }) 
 /** A small card pinned to a spot on the map. */
 function Callout({ accent, onClose, children }: { accent: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className={`sylo-callout-in relative w-64 overflow-hidden rounded-xl py-2.5 pl-4 pr-8 text-sm ${GLASS}`}>
+    <div className={`sylo-callout-in relative w-72 overflow-hidden rounded-xl py-2.5 pl-4 pr-8 text-sm ${GLASS}`} style={{ animationDelay: "320ms" }}>
       <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: accent }} />
       <button className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md text-[#7b869c] hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Close">
         <X className="size-3.5" />
