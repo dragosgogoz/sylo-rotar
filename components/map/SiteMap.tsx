@@ -143,6 +143,8 @@ export function SiteMap({
   onSelectTeam,
   hide,
   cameraPlaces,
+  cameras,
+  onSelectCamera,
   chrome = "plain",
   className,
 }: {
@@ -174,9 +176,12 @@ export function SiteMap({
   callout?: { x: number; y: number; node: React.ReactNode } | null;
   onSelectTeam?: (id: string) => void;
   /** Layers to leave out. */
-  hide?: { dots?: boolean; heat?: boolean; poles?: boolean; staff?: boolean };
-  /** Places whose level comes from a camera now: each gets a small camera mark. */
+  hide?: { dots?: boolean; heat?: boolean; poles?: boolean; staff?: boolean; cameras?: boolean };
+  /** Places whose level comes from a camera now: their colour is kept on the map. */
   cameraPlaces?: string[];
+  /** The cameras, drawn where they stand with what they see. `level` is null when no fresh reading is in use. */
+  cameras?: { id: string; name: string; places: string[]; level: number | null; busy: boolean }[];
+  onSelectCamera?: (id: string) => void;
   /** "glass": the zoom buttons and labels in the look of the control room. */
   chrome?: "plain" | "glass";
   className?: string;
@@ -661,17 +666,31 @@ export function SiteMap({
         );
       })}
 
-      {/* Places whose level comes from a camera now */}
-      {(cameraPlaces ?? []).map((id) => {
-        const p = site.places.find((one) => one.id === id);
-        if (!p) return null;
-        const r = u * 0.85 * big;
-        const x = p.x + p.width - r * 1.5;
-        const y = p.y + r * 1.5;
+      {/* Cameras: where each one stands, what it sees, and the level it last read. */}
+      {(hide?.cameras ? [] : cameras ?? []).map((cam) => {
+        const seen = cam.places.map((id) => byId.get(id)).filter((p): p is Place => Boolean(p));
+        if (seen.length === 0) return null;
+        const x1 = Math.min(...seen.map((p) => p.x));
+        const y1 = Math.min(...seen.map((p) => p.y));
+        const x2 = Math.max(...seen.map((p) => p.x + p.width));
+        const y2 = Math.max(...seen.map((p) => p.y + p.height));
+        // The camera stands just outside the far side of what it watches, looking across it.
+        const cx = (x1 + x2) / 2;
+        const cy = y1 - 14;
+        const r = u * 0.95 * big;
+        const live = cam.level !== null;
+        const tone = live ? c.heat[cam.level as number] : "#aab3c5";
         return (
-          <g key={`cam-${id}`} style={keepUp(x, y)} {...hint(p.name, "Crowd level from a camera · AI estimate")}>
-            <circle cx={x} cy={y} r={r} fill={c.ground} stroke="#e8ebf2" strokeWidth={r * 0.18} />
-            <Glyph name="camera" x={x} y={y} size={r * 1.25} colour="#e8ebf2" weight={2.2} />
+          <g key={cam.id}>
+            <path d={`M${cx},${cy}L${x1},${y2}L${x2},${y2}Z`} fill={tone} opacity={live ? 0.16 : 0.07} style={{ transition: "fill 1.2s ease, opacity 1.2s ease", pointerEvents: "none" }} />
+            <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} rx={6} fill="none" stroke={tone} strokeWidth={u * 0.09} strokeDasharray={`${u * 0.5} ${u * 0.4}`} opacity={0.8} style={{ pointerEvents: "none" }} />
+            <g style={{ ...keepUp(cx, cy), cursor: onSelectCamera ? "pointer" : undefined }}
+              onClick={onSelectCamera ? (e) => { if (!dragged.current && !onPickPoint) { e.stopPropagation(); onSelectCamera(cam.id); } } : undefined}
+              {...hint(cam.name, live ? `AI estimate: level ${cam.level}` : cam.busy ? "Reading a frame" : "Not reading now")}>
+              <circle cx={cx} cy={cy} r={r} fill="#0b0e14" stroke={tone} strokeWidth={r * 0.16} />
+              <Glyph name="camera" x={cx} y={cy} size={r * 1.25} colour={live ? "#ffffff" : "#aab3c5"} weight={2.2} />
+              {cam.busy ? <circle cx={cx} cy={cy} r={r * 1.35} fill="none" stroke={tone} strokeWidth={r * 0.1} className="sylo-edge" opacity={0.7} /> : null}
+            </g>
           </g>
         );
       })}

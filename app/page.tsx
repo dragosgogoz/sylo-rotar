@@ -227,7 +227,7 @@ export default function Participant() {
         <a href="tel:112" className="mt-6 flex items-center justify-center gap-2 text-[#aab3c5] underline">
           <Phone className="size-4" aria-hidden /> In danger of life: call 112
         </a>
-        <HomeScreenHint />
+        {wristband ? null : <HomeScreenHint />}
       </Shell>
     );
   }

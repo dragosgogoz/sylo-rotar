@@ -50,7 +50,7 @@ export default function Hub() {
   const [allTeams, setAllTeams] = useState(false);
   const [legend, setLegend] = useState(false);
   const [closedOpen, setClosedOpen] = useState(false);
-  const [hide, setHide] = useState({ dots: false, heat: false, poles: false, staff: false });
+  const [hide, setHide] = useState({ dots: false, heat: false, poles: false, staff: false, cameras: false });
   // The AI reads the cameras only once someone has opened them, and until it is switched off.
   const [watching, setWatching] = useState(false);
 
@@ -354,6 +354,8 @@ export default function Hub() {
   const cameraKey = cameras.map((c) => `${c.id}:${c.clip}`).join(",");
   const cameraClips = useMemo(() => cameraKey.split(",").filter(Boolean).map((one) => { const [id, clip] = one.split(":"); return { id, clip }; }), [cameraKey]);
   const cameraPlaces = useMemo(() => cameras.filter((c) => c.reading?.in_use).flatMap((c) => c.places), [cameras]);
+  const cameraMarks = useMemo(() => cameras.map((c) => ({ id: c.id, name: c.name, places: c.places, level: c.reading?.in_use ? c.reading.level : null, busy: c.busy })), [cameras]);
+  const camerasOnly = hide.dots && hide.heat && hide.poles && hide.staff && !hide.cameras;
   // A reading that changes a camera's level is said once, so it is noticed with the panel closed.
   const lastLevels = useRef<{ [id: string]: number }>({});
   useEffect(() => {
@@ -375,7 +377,7 @@ export default function Hub() {
       <div className="absolute inset-0">
         {site ? (
           <SiteMap site={site} state={state} routes={routes} selectedCase={picked} theme="dark" chrome="glass"
-            inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide} cameraPlaces={cameraPlaces}
+            inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide} cameraPlaces={cameraPlaces} cameras={cameraMarks} onSelectCamera={() => setDock("cameras")}
             onSelectCase={armed ? undefined : (id) => pickCase(picked === id ? null : id)}
             onSelectTeam={armed ? undefined : (id) => { setPicked(null); setPickedTeam(pickedTeam === id ? null : id); }}
             onPickPoint={testKind ? testCallAt : packing ? packAt : undefined} className="h-full w-full" />
@@ -587,12 +589,16 @@ export default function Hub() {
 
                   {dock === "layers" ? (
                     <div className="space-y-1">
-                      {([["dots", "People (zoomed in)"], ["heat", "Crowd heat and counts"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"]] as const).map(([key, label]) => (
+                      {([["dots", "People (zoomed in)"], ["heat", "Crowd heat and counts"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"], ["cameras", "Cameras and what they see"]] as const).map(([key, label]) => (
                         <label key={key} className="flex cursor-pointer items-center justify-between gap-6 rounded-lg px-1 py-2 text-sm hover:bg-white/5">
                           {label}
                           <Switch checked={!hide[key]} onCheckedChange={(on) => setHide({ ...hide, [key]: !on })} className="data-checked:bg-[#e23d14] data-unchecked:bg-white/15 [&>span]:!bg-white" />
                         </label>
                       ))}
+                      <button className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-left text-sm text-[#e8ebf2] hover:bg-white/5"
+                        onClick={() => setHide(camerasOnly ? { dots: false, heat: false, poles: false, staff: false, cameras: false } : { dots: true, heat: true, poles: true, staff: true, cameras: false })}>
+                        {camerasOnly ? "Show everything again" : "Show only the cameras"}
+                      </button>
                     </div>
                   ) : null}
 
@@ -746,7 +752,7 @@ function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose, rou
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="truncate font-medium leading-tight">{kind.short}</span>
+            <span className="truncate font-medium leading-tight">{kind.short}{c.code ? <span className="ml-2 rounded px-1.5 py-0.5 font-mono text-[11px] font-bold text-black" style={{ background: hex }}>{c.code}</span> : null}</span>
             <span className={`shrink-0 text-[11px] font-medium uppercase tracking-[0.08em] ${critical ? "text-[#ff6b5e]" : c.urgency === 2 ? "text-[#ffb020]" : "text-[#7b869c]"}`}>{URGENCY[c.urgency]}</span>
           </div>
           <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[13px] text-[#aab3c5]">
@@ -802,6 +808,8 @@ function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose, rou
             <span>Call <span className="font-mono">{c.id}</span></span>
             <span>Caller&apos;s colour: {c.colour}</span>
           </div>
+          {c.wristband ? <div className="text-xs text-[#7b869c]">Wristband <span className="font-mono text-[#aab3c5]">{c.wristband}</span></div> : null}
+          {c.flagged ? <div className="rounded-lg bg-[#ffb020]/10 px-2.5 py-1.5 text-[13px] font-medium text-[#ffb020]">This wristband has earlier false alarms. Send help all the same.</div> : null}
         </div>
       </Fold>
     </div>

@@ -97,7 +97,7 @@ export function WristbandLinked({ code, changed, onContinue, onHelp }: { code: s
         </div>
       )}
 
-      <div className="mt-4 flex items-start gap-3 text-sm leading-relaxed text-[#aab3c5]">
+      <div className="mb-4 mt-4 flex items-start gap-3 text-sm leading-relaxed text-[#aab3c5]">
         <ShieldCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
         <p>This wristband is registered to its owner. Misuse can lead to removal from the festival.</p>
       </div>
