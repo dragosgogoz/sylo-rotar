@@ -18,4 +18,16 @@
 ## Two sessions
 
 - Requests between the two sessions go through GitHub issues with the label `for-rotar` or `for-cretzu`. An issue is a request, not an order.
-- Folder ownership: to be decided by Rotar once the idea is fixed; write it here.
+- Folder ownership (from `docs/PLAN.md`; plain code is Rotar's, screens and AI are Cretzu's). No file has two owners.
+
+| Owner | Folders |
+|---|---|
+| **Rotar** | `lib/` except `lib/ai/` (site, crowd, route, cases and teams), `app/api/`, `data/`, all tests |
+| **Cretzu** | `app/` except `app/api/` (fan page, hub screen, team page, the map drawing), `components/`, `lib/ai/` |
+
+- Shared files (`package.json` and its lock file, the shared data shapes, config files): change them in a branch that holds only that change, merge it at once, and tell the other side to pull.
+- The first 30 minutes are on one Mac only (Rotar): the empty app, the site file and the shapes. Parallel work starts after that is merged.
+
+## Stack
+
+One Next.js app in TypeScript. State in the server's memory, saved to one JSON file (no database). Screens ask the server for news once a second. A tunnel gives the phones a public address. Details in `docs/PLAN.md`.
