@@ -8,9 +8,10 @@
 // landmarks, crowd dots, warnings, route, teams, cases.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
 import type { Place, Point, Route, Site, State } from "@/lib/shapes";
 import { COLOUR_HEX, KIND, STATUS, TEAM } from "@/components/labels";
+import { Glyph, type GlyphName } from "@/components/map/glyphs";
+import { MAP_PALETTE, coast, mapLabels, pathOf, placeLabels, pointBack, scaleLength, smoothRoute, soundArc, stageShapes, type MapTheme } from "@/components/map/draw";
 
 /** The walkable layer: one character per square. '#' blocked, '.' public, 'e' emergency lane, 's' staff only. */
 export type Walkable = { cell: number; cols: number; rows: number; grid: string[] };
@@ -51,39 +52,24 @@ function polesAlong(poles: Pole[], points: Point[]): { pole: Pole; toEnd: number
   return out;
 }
 
-type Theme = "light" | "dark";
+type Theme = MapTheme;
 
-const PALETTE: { [T in Theme]: { outside: string; ground: string; staff: string; lane: string; stage: string; stageInk: string; ink: string; dot: string; heat: string[] } } = {
-  light: {
-    outside: "#e3e6ec",
-    ground: "#fbfaf5",
-    staff: "#cdd5e3",
-    lane: "#ffdcae",
-    stage: "#1f2430",
-    stageInk: "#ffffff",
-    ink: "#171b26",
-    dot: "rgba(23,27,38,0.55)",
-    heat: ["", "#cfe8c9", "#fde272", "#fda94f", "#f4622a", "#c81e1e"],
-  },
-  dark: {
-    outside: "#0b0e14",
-    ground: "#242b39",
-    staff: "#33405e",
-    lane: "#5c4526",
-    stage: "#05070b",
-    stageInk: "#e8ebf2",
-    ink: "#e8ebf2",
-    dot: "rgba(232,235,242,0.7)",
-    heat: ["", "#22402e", "#8a7a2a", "#b0642a", "#c9481f", "#e02424"],
-  },
-};
+/** The sign for each kind of place. Music spots and other venues are told apart by name. */
+function signOf(p: Place): GlyphName | null {
+  if (p.type === "food") return /music spot/i.test(p.name) ? "music" : /food|market|bar/i.test(p.name) ? "food" : "venue";
+  if (p.type === "service") return "water";
+  if (p.type === "entrance") return "entrance";
+  if (p.type === "hub") return "hub";
+  if (p.type === "medical") return "medical";
+  if (p.type === "security") return "security";
+  return null;
+}
 
-const PLACE_ICON: { [type: string]: { Icon: LucideIcon; hex: string } } = {
-  food: { Icon: Utensils, hex: "#b45309" },
-  service: { Icon: Droplet, hex: "#0e7490" },
-  entrance: { Icon: DoorOpen, hex: "#15803d" },
-  hub: { Icon: Radio, hex: "#6d28d9" },
-};
+/** "medic-4" is M4, "security-2" is S2, "steward-1" is ST1: what a dispatcher says on the radio. */
+function callsign(id: string, kind: string): string {
+  const n = id.replace(/^\D+/, "");
+  return `${kind === "medic" ? "M" : kind === "security" ? "S" : "ST"}${n}`;
+}
 
 /** Fixed offsets inside a circle of radius 1, made once, for spreading the drawn dots around a real one. */
 const SPREAD: [number, number][] = (() => {
@@ -155,7 +141,7 @@ function CrowdCanvas({ dots, per, box, colour }: { dots: Point[]; per: number; b
 /** How long a mark or the map takes to glide to its new place: a little longer than the second between updates, so it never stops and starts. */
 const GLIDE = "1.15s";
 
-const PLACE_WORD: { [type: string]: string } = { food: "Food and drink", service: "Water and toilets", entrance: "Entrance", hub: "Control room" };
+const PLACE_WORD: { [type: string]: string } = { food: "Food and drink", service: "Water and toilets", entrance: "Entrance", hub: "Control room", medical: "Medical post", security: "Security post" };
 
 const centre = (p: Place) => ({ x: p.x + p.width / 2, y: p.y + p.height / 2 });
 
@@ -260,7 +246,7 @@ export function SiteMap({
   className?: string;
 }) {
   const soft = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const c = PALETTE[theme];
+  const c = MAP_PALETTE[theme];
   const box = useMemo(() => frame(site), [site]);
   const byId = useMemo(() => new Map(site.places.map((p) => [p.id, p])), [site]);
 
@@ -468,6 +454,10 @@ export function SiteMap({
     };
   }, [site]);
 
+  const stages = useMemo(() => stageShapes(site), [site]);
+  const sea = useMemo(() => coast(box), [box]);
+  const names = useMemo(() => mapLabels(site), [site]);
+
   const dots = useMemo(() => {
     if (!state || dotsPer > 10) return ""; // very many dots are painted on a canvas instead (CrowdCanvas)
     let d = "";
@@ -506,6 +496,17 @@ export function SiteMap({
     }
   }
 
+  // Which names to show: more of them as the map comes closer, and never two on top of each other.
+  const nameTier = following ? 2 : compact ? (zoom.z < 1.5 ? 0 : zoom.z < 2.5 ? 1 : 2) : zoom.z < 1.5 ? 1 : zoom.z < 2.4 ? 2 : 3;
+  const shownNames = useMemo(() => {
+    const k = compact ? 1.45 : 1;
+    const clear = site.places.filter((p) => signOf(p) || p.type === "stage").map((p) => {
+      const m = centre(p);
+      return { x: m.x, y: m.y, r: p.type === "stage" ? Math.min(p.width, p.height) / 2 : u * 1.2 * k };
+    });
+    return placeLabels(names, nameTier, (l) => u * (l.kind === "area" ? 1.8 : 1.3) * k, u * 2.5 * k, clear);
+  }, [names, nameTier, u, compact, site]);
+
   function pick(e: React.MouseEvent<SVGSVGElement>) {
     if (!onPickPoint || dragged.current) return;
     const matrix = e.currentTarget.getScreenCTM();
@@ -527,8 +528,8 @@ export function SiteMap({
     >
     <div style={{ position: "absolute", left: 0, top: 0, transformOrigin: "0 0", ...camera }}>
     <div style={{ position: "absolute", left: padL, top: padT, right: padR, bottom: padB, transition: "left 320ms ease, right 320ms ease" }}>
-    {/* 1. The ground: drawn once. */}
-    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} width="100%" height="100%" style={layer} aria-hidden>
+    {/* 1. The ground: drawn once. It may reach past its own frame: the land and the sea around the site. */}
+    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} width="100%" height="100%" style={{ ...layer, overflow: "visible" }} aria-hidden>
       <defs>
         {/* Blur, then cut the edge sharp again: the 10 m squares melt into rounded ground. */}
         <filter id={soft} x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
@@ -538,14 +539,63 @@ export function SiteMap({
         <filter id={`${soft}heat`} x="-5%" y="-5%" width="110%" height="110%">
           <feGaussianBlur stdDeviation="4" />
         </filter>
+        <filter id={`${soft}glow`} x="-20%" y="-200%" width="140%" height="500%">
+          <feGaussianBlur stdDeviation="5" />
+        </filter>
+        {/* The survey grid on the land around the site: a line every 100 m, a finer one every 50 m. */}
+        <pattern id={`${soft}grid`} width={100} height={100} patternUnits="userSpaceOnUse">
+          <path d="M100 0H0V100" fill="none" stroke={c.grid} strokeWidth={1} />
+          <path d="M50 0V100M0 50H100" fill="none" stroke={c.grid} strokeWidth={0.45} />
+        </pattern>
+        <pattern id={`${soft}hatch`} width={7} height={7} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1={0} y1={0} x2={0} y2={7} stroke={c.hatch} strokeWidth={1.2} />
+        </pattern>
+        {ground ? (
+          <>
+            <mask id={`${soft}staffmask`} maskUnits="userSpaceOnUse" x={box.x} y={box.y} width={box.w} height={box.h}>
+              <path d={ground.staff} fill="#fff" filter={`url(#${soft})`} />
+            </mask>
+            <mask id={`${soft}lanemask`} maskUnits="userSpaceOnUse" x={box.x} y={box.y} width={box.w} height={box.h}>
+              <path d={ground.lane} fill="#fff" filter={`url(#${soft})`} />
+            </mask>
+          </>
+        ) : null}
       </defs>
+
+      {/* The land around the site, and the sea beside it. Only where the screen is wider than the site. */}
+      {follow ? null : (
+        <g pointerEvents="none">
+          <rect x={box.x - 4000} y={box.y - 4000} width={box.w + 8000} height={box.h + 8000} fill={`url(#${soft}grid)`} />
+          <path d={sea.sea} fill={c.sea} />
+          {sea.waves.map((d, i) => <path key={i} d={d} fill="none" stroke={c.shore} strokeWidth={1} opacity={0.42 - i * 0.13} />)}
+          <path d={sea.shore} fill="none" stroke={c.shore} strokeWidth={1.6} />
+        </g>
+      )}
 
       {/* Ground */}
       {ground ? (
         <>
+          {/* A hairline round the ground, then the ground itself. */}
+          <path d={ground.all} fill={c.edge} stroke={c.edge} strokeWidth={compact ? 3 : 5} strokeLinejoin="round" filter={`url(#${soft})`} />
           <path d={ground.all} fill={c.ground} filter={`url(#${soft})`} />
-          {hide?.staff ? null : <path d={ground.staff} fill={c.staff} filter={`url(#${soft})`} />}
-          {hide?.staff ? null : <path d={ground.lane} fill={c.lane} filter={`url(#${soft})`} opacity={0.9} />}
+          {hide?.staff ? null : (
+            <>
+              <path d={ground.staff} fill={c.staff} filter={`url(#${soft})`} />
+              <rect x={box.x} y={box.y} width={box.w} height={box.h} fill={`url(#${soft}hatch)`} mask={`url(#${soft}staffmask)`} />
+              <path d={ground.lane} fill={c.lane} filter={`url(#${soft})`} opacity={0.1} />
+              {/* The lane's own marking: a dashed centre line, drawn only where the lane is. */}
+              <g mask={`url(#${soft}lanemask)`} stroke={c.lane} strokeWidth={1.2} strokeDasharray="6 7" strokeLinecap="round" opacity={0.9}>
+                {site.paths.filter((path) => path.use === "emergency").map((path, i) => {
+                  const a = byId.get(path.from);
+                  const b = byId.get(path.to);
+                  if (!a || !b) return null;
+                  const A = centre(a);
+                  const B = centre(b);
+                  return <line key={i} x1={A.x} y1={A.y} x2={B.x} y2={B.y} />;
+                })}
+              </g>
+            </>
+          )}
         </>
       ) : (
         <g filter={`url(#${soft})`}>
@@ -574,7 +624,7 @@ export function SiteMap({
       {(hide?.heat ? [] : site.places).map((p) => {
         const level = state?.level[p.id] ?? 1;
         if (p.type === "arena") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} opacity={level === 1 ? 0.7 : 1} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
         }
         if (level >= 3 && p.type !== "stage" && p.type !== "backstage" && p.type !== "gate") {
           return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={9} fill={c.heat[level]} opacity={0.75} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
@@ -582,8 +632,22 @@ export function SiteMap({
         return null;
       })}
       </g>
-      {site.places.filter((p) => p.type === "stage").map((p) => (
-        <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={5} fill={c.stage} stroke={theme === "dark" ? "#3a4257" : "none"} strokeWidth={1.2} />
+      {/* The sectors of each field: hairlines, so a zone can be named and found. */}
+      <g fill="none" stroke={c.edge} strokeWidth={0.8} strokeDasharray="2 5" opacity={0.55}>
+        {site.places.filter((p) => p.type === "arena").map((p) => (
+          <rect key={p.id} x={p.x + 1} y={p.y + 1} width={p.width - 2} height={p.height - 2} rx={5} />
+        ))}
+      </g>
+
+      {/* Stages: a block with its back corners cut, a lit front edge, and the sound going out over the field. */}
+      {stages.map((s) => (
+        <g key={s.id}>
+          <path d={soundArc(s, s.span * 0.2)} fill="none" stroke={c.accent} strokeWidth={1.2} opacity={0.2} strokeLinecap="round" />
+          <path d={soundArc(s, s.span * 0.4)} fill="none" stroke={c.accent} strokeWidth={1.2} opacity={0.11} strokeLinecap="round" />
+          <line x1={s.front[0].x} y1={s.front[0].y} x2={s.front[1].x} y2={s.front[1].y} stroke={c.accent} strokeWidth={9} opacity={0.5} filter={`url(#${soft}glow)`} />
+          <path d={s.body} fill={c.stage} stroke={c.stageEdge} strokeWidth={1.2} strokeLinejoin="round" />
+          <line x1={s.front[0].x} y1={s.front[0].y} x2={s.front[1].x} y2={s.front[1].y} stroke={c.accent} strokeWidth={2.6} strokeLinecap="round" />
+        </g>
       ))}
     </svg>
 
@@ -614,62 +678,79 @@ export function SiteMap({
       role="img"
       aria-label={`Map of ${site.name}`}
     >
-      {/* Landmarks */}
-      {site.places.map((p) => {
+      <style>{`
+        @keyframes sylo-light { 0% { opacity: 0.95; transform: scale(1); } 45% { opacity: 0; transform: scale(2.6); } 100% { opacity: 0; transform: scale(2.6); } }
+        @keyframes sylo-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+        .sylo-quiet { opacity: ${zoom.z >= 1.8 || following ? 1 : 0.8}; transition: opacity 180ms ease-out; }
+        .sylo-quiet:hover { opacity: 1; }
+      `}</style>
+
+      {/* Stage names: set on the stage itself, in spaced capitals. */}
+      {site.places.filter((p) => p.type === "stage").map((p) => {
         const m = centre(p);
-        if (p.type === "stage") {
-          const upright = p.height > p.width * 1.5;
-          const long = upright ? p.height : p.width;
-          const short = upright ? p.width : p.height;
-          return (
-            <g key={p.id} pointerEvents="none">
-              <text x={m.x} y={m.y} fill={c.stageInk} fontWeight={700} textAnchor="middle" dominantBaseline="central"
-                fontSize={Math.min(16, short * 0.42, (long / p.name.length) * 1.7)}
-                style={keepUp(m.x, m.y) ?? (upright ? { transform: `translate(${m.x}px, ${m.y}px) rotate(-90deg) translate(${-m.x}px, ${-m.y}px)` } : undefined)}>
-                {p.name}
-              </text>
-            </g>
-          );
-        }
-        if (p.type === "medical" || p.type === "security") {
-          // The post itself: a quiet ring. The team standing on it is drawn above, larger.
-          return (
-            <g key={p.id} {...hint(p.name, "Post")}>
-              <circle cx={m.x} cy={m.y} r={u * 0.7 * big} fill="transparent" stroke={p.type === "medical" ? TEAM.medic.hex : TEAM.security.hex} strokeWidth={u * 0.18 * big} strokeDasharray={`${u * 0.5} ${u * 0.3}`} opacity={0.7} />
-            </g>
-          );
-        }
-        const mark = PLACE_ICON[p.type];
-        if (!mark) return null;
-        const isEntrance = p.type === "entrance";
-        if (compact && !isEntrance && !following) return null;
-        const r = (isEntrance ? u * 1.7 : u * 1.15) * (compact ? 1.5 : 1);
+        const upright = p.height > p.width * 1.5;
+        const long = upright ? p.height : p.width;
+        const short = upright ? p.width : p.height;
         return (
-          <g key={p.id} style={keepUp(m.x, m.y)} {...hint(p.name, PLACE_WORD[p.type])}>
-            {isEntrance ? (
-              <rect x={m.x - r} y={m.y - r} width={r * 2} height={r * 2} rx={r * 0.35} fill={mark.hex} stroke="#fff" strokeWidth={r * 0.14} />
+          <text key={p.id} x={m.x} y={m.y} fill={c.stageInk} fontWeight={600} textAnchor="middle" dominantBaseline="central" pointerEvents="none"
+            fontSize={Math.min(15, short * 0.36, (long / p.name.length) * 1.25)} letterSpacing="0.14em"
+            style={keepUp(m.x, m.y) ?? (upright ? { transform: `translate(${m.x}px, ${m.y}px) rotate(-90deg) translate(${-m.x}px, ${-m.y}px)` } : undefined)}>
+            {p.name.toUpperCase()}
+          </text>
+        );
+      })}
+
+      {/* Place names: the big areas first, the small places as you come closer. None runs into another. */}
+      <g pointerEvents="none" style={{ fontVariantNumeric: "tabular-nums" }}>
+        {shownNames.map((l) => (
+          <text key={l.key} x={l.x} y={l.at} textAnchor="middle" dominantBaseline="central"
+            fill={l.kind === "area" ? c.ink : c.label} opacity={l.kind === "area" ? 0.62 : 1}
+            fontSize={l.size} fontWeight={l.kind === "area" ? 600 : 500} letterSpacing={l.kind === "area" ? "0.2em" : "0.08em"}
+            stroke={c.plate} strokeWidth={l.size * 0.22} strokeOpacity={l.kind === "area" ? 0.35 : 0.8} paintOrder="stroke" strokeLinejoin="round"
+            style={keepUp(l.x, l.at)}>
+            {l.text.toUpperCase()}
+          </text>
+        ))}
+      </g>
+
+      {/* Places: one family of signs. Posts and entrances stand on a plate; food, water and music are quiet. */}
+      {site.places.map((p) => {
+        const sign = signOf(p);
+        if (!sign) return null;
+        const m = centre(p);
+        const post = p.type === "medical" || p.type === "security";
+        const plate = post || p.type === "entrance" || p.type === "hub";
+        if (compact && !plate && !following) return null;
+        const r = u * (p.type === "entrance" ? 1.35 : post ? 1.1 : 1) * (compact ? 1.35 : 1);
+        const ink = p.type === "medical" ? c.team.medic : p.type === "security" ? c.team.security : p.type === "hub" ? c.accent : p.type === "entrance" ? c.ink : c.sign;
+        return (
+          <g key={p.id} className={plate ? undefined : "sylo-quiet"} style={keepUp(m.x, m.y)} {...hint(p.name, PLACE_WORD[p.type])}>
+            {plate ? (
+              <rect x={m.x - r} y={m.y - r} width={r * 2} height={r * 2} rx={post ? r : r * 0.38} fill={c.plate} stroke={ink} strokeWidth={r * 0.13} opacity={post ? 0.92 : 1} />
             ) : (
-              <circle cx={m.x} cy={m.y} r={r} fill={c.ground} stroke={mark.hex} strokeWidth={r * 0.22} />
+              <circle cx={m.x} cy={m.y} r={r} fill="transparent" />
             )}
-            <mark.Icon x={m.x - r * 0.6} y={m.y - r * 0.6} width={r * 1.2} height={r * 1.2} color={isEntrance ? "#fff" : mark.hex} strokeWidth={2.6} />
-            {isEntrance && !compact ? (
-              <text x={m.x} y={m.y + r + u * 1.4} fill={c.ink} fontSize={u * 1.2} fontWeight={700} textAnchor="middle">
-                {p.name}
-              </text>
-            ) : null}
+            <Glyph name={sign} x={m.x} y={m.y} size={r * (plate ? 1.25 : 1.9)} colour={ink} weight={2.2} />
           </g>
         );
       })}
 
-      {/* Warnings */}
+      {/* Crowd warnings: the place outlined exactly, with one small badge on its corner. */}
       {state?.warnings.map((w) => {
         const p = byId.get(w.place);
         if (!p) return null;
-        const m = centre(p);
-        const r = Math.max(p.width, p.height) / 2 + u * 0.8;
+        const pad = u * 0.5;
+        const r = u * 0.85 * big;
+        const bx = p.x + p.width + pad;
+        const by = p.y - pad;
         return (
           <g key={w.place} pointerEvents="none">
-            <circle cx={m.x} cy={m.y} r={r} fill="none" stroke="#e02424" strokeWidth={u * 0.3} strokeDasharray={`${u} ${u * 0.6}`} />
+            <rect x={p.x - pad} y={p.y - pad} width={p.width + pad * 2} height={p.height + pad * 2} rx={u * 0.9} fill={c.danger} fillOpacity={0.06}
+              stroke={c.danger} strokeWidth={u * 0.16} style={{ animation: "sylo-breathe 2.4s ease-in-out infinite" }} />
+            <g style={keepUp(bx, by)}>
+              <circle cx={bx} cy={by} r={r} fill={c.danger} stroke={c.plate} strokeWidth={r * 0.16} />
+              <Glyph name="crowd" x={bx} y={by} size={r * 1.3} colour="#fff" weight={2.2} />
+            </g>
           </g>
         );
       })}
@@ -679,109 +760,169 @@ export function SiteMap({
         const p = byId.get(place);
         if (!p) return null;
         const m = centre(p);
-        const r = u * 1.3 * big;
+        const h = u * 1.7 * big;
+        const w = h * 1.9;
+        const many = count >= 3;
         return (
           <g key={place} style={keepUp(m.x, m.y)} {...hint(p.name, `${count} "too tight" report${count === 1 ? "" : "s"}`)}>
-            <circle cx={m.x} cy={m.y} r={r} fill={count >= 3 ? "#b91c1c" : "#fff"} stroke={count >= 3 ? "#fff" : "#b91c1c"} strokeWidth={r * 0.18} />
-            <text x={m.x} y={m.y} fill={count >= 3 ? "#fff" : "#b91c1c"} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" dominantBaseline="central">
+            <rect x={m.x - w / 2} y={m.y - h / 2} width={w} height={h} rx={h / 2} fill={many ? c.danger : c.plate} stroke={many ? c.plate : c.danger} strokeWidth={h * 0.08} />
+            <Glyph name="crowd" x={m.x - w * 0.2} y={m.y} size={h * 0.62} colour={many ? "#fff" : c.danger} weight={2.2} />
+            <text x={m.x + w * 0.2} y={m.y} fill={many ? "#fff" : c.danger} fontSize={h * 0.56} fontWeight={700} textAnchor="middle" dominantBaseline="central" style={{ fontVariantNumeric: "tabular-nums" }}>
               {count > 99 ? "99+" : count}
             </text>
           </g>
         );
       })}
 
-      {/* The route */}
-      {allRoutes.filter((r) => r.points.length > 1).map((r) => (
-        <g key={r.case} pointerEvents="none" fill="none" strokeLinejoin="round" strokeLinecap="round">
-          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={theme === "dark" ? "#000" : "#fff"} strokeWidth={u * (compact ? 2.2 : 1.3)} opacity={0.9} />
-          <polyline points={r.points.map((p) => `${p.x},${p.y}`).join(" ")} stroke={routeHex(r)} strokeWidth={u * (compact ? 1.4 : 0.75)} strokeDasharray={`${u * 1.8} ${u * 1.4}`}>
-            <animate attributeName="stroke-dashoffset" from={u * 3.2} to="0" dur="0.9s" repeatCount="indefinite" />
-          </polyline>
-        </g>
-      ))}
+      {/* The route: one confident line. Small lights run along it towards the person. */}
+      {allRoutes.filter((r) => r.points.length > 1).map((r) => {
+        const line = smoothRoute(r.points);
+        const d = pathOf(line);
+        const wide = u * (compact ? 1.05 : 0.6);
+        const gate = r.metres_in > 0 ? pointBack(line, r.metres_in) : null;
+        return (
+          <g key={r.case} pointerEvents="none" fill="none" strokeLinejoin="round" strokeLinecap="round">
+            <path d={d} stroke={c.plate} strokeWidth={wide * 2} opacity={0.85} />
+            <path d={d} stroke={routeHex(r)} strokeWidth={wide} />
+            <path d={d} stroke="#fff" strokeWidth={wide * 0.42} strokeDasharray={`${wide * 0.9} ${wide * 5.5}`} opacity={0.9}>
+              <animate attributeName="stroke-dashoffset" from={wide * 6.4} to="0" dur="0.8s" repeatCount="indefinite" />
+            </path>
+            {/* Where the team goes into the crowd: a bar across the line. */}
+            {gate ? (
+              <g transform={`translate(${gate.x} ${gate.y}) rotate(${gate.angle})`}>
+                <line x1={0} y1={-wide * 2.1} x2={0} y2={wide * 2.1} stroke={c.plate} strokeWidth={wide * 1.5} />
+                <line x1={0} y1={-wide * 2.1} x2={0} y2={wide * 2.1} stroke={routeHex(r)} strokeWidth={wide * 0.7} />
+              </g>
+            ) : null}
+          </g>
+        );
+      })}
 
-      {/* Sylo poles: quiet dots. Along a team's way they light up one after another, towards the person. */}
-      <style>{`@keyframes sylo-light { 0% { opacity: 0.95; transform: scale(1); } 45% { opacity: 0; transform: scale(2.6); } 100% { opacity: 0; transform: scale(2.6); } }`}</style>
+      {/* Sylo poles: fine rings. Along a team's way they light up one after another, towards the person. */}
       {(hide?.poles ? [] : site.poles ?? []).map((pole) => {
         const on = lit.get(pole.id);
-        const r = u * (on ? 0.85 * big : compact ? 0.5 : 0.36);
+        const r = u * (on ? 0.6 * big : compact ? 0.34 : 0.24);
         return (
           <g key={pole.id} {...hint(`Sylo ${pole.label}`, on ? "Lit: on a team's way" : "Light pole")}>
             {on ? (
               <circle cx={pole.x} cy={pole.y} r={r} fill={on.hex}
                 style={{ transformBox: "fill-box", transformOrigin: "center", animation: `sylo-light ${LIGHT_ROUND}s linear infinite`, animationDelay: `${-(on.toEnd / LIGHT_SPEED) % LIGHT_ROUND}s` }} />
-            ) : null}
-            <circle cx={pole.x} cy={pole.y} r={r} fill={on ? on.hex : theme === "dark" ? "#0b0e14" : "#fff"} stroke={on ? "#fff" : theme === "dark" ? "#7b869c" : "#6b778c"} strokeWidth={r * (on ? 0.28 : 0.4)} />
+            ) : (
+              <circle cx={pole.x} cy={pole.y} r={u * 0.7} fill="transparent" />
+            )}
+            <circle cx={pole.x} cy={pole.y} r={r} fill={on ? on.hex : c.plate} stroke={on ? "#fff" : c.sign} strokeWidth={r * (on ? 0.3 : 0.42)} opacity={on ? 1 : 0.8} />
           </g>
         );
       })}
 
-      {/* A chosen spot */}
+      {/* A chosen spot: a fine cross-hair. */}
       {marker ? (
-        <g pointerEvents="none">
-          <circle cx={marker.x} cy={marker.y} r={u * 2.6 * big} fill="none" stroke="#fff" strokeWidth={u * 0.4 * big} />
-          <circle cx={marker.x} cy={marker.y} r={u * 1.0 * big} fill="#e23d14" stroke="#fff" strokeWidth={u * 0.35 * big} />
+        <g pointerEvents="none" stroke={c.accent} strokeLinecap="round" fill="none">
+          <circle cx={marker.x} cy={marker.y} r={u * 2.2 * big} strokeWidth={u * 0.22 * big} />
+          {[0, 90, 180, 270].map((a) => (
+            <line key={a} x1={marker.x} y1={marker.y - u * 1.6 * big} x2={marker.x} y2={marker.y - u * 2.9 * big} strokeWidth={u * 0.22 * big} transform={`rotate(${a} ${marker.x} ${marker.y})`} />
+          ))}
+          <circle cx={marker.x} cy={marker.y} r={u * 0.7 * big} fill={c.accent} stroke="#fff" strokeWidth={u * 0.22 * big} />
         </g>
       ) : null}
 
-      {/* Teams: a square badge each, so they never look like a place (circle) or a request (pulsing pin). */}
+      {/* Teams: a chip with the team's callsign. The ring round it says what the team is doing. */}
       {state?.teams.map((t) => {
         const kind = TEAM[t.kind];
         const free = t.status === "free";
+        const job = t.case ? state.cases.find((k) => k.id === t.case) : undefined;
+        const there = job?.status === "with_person";
         const mine = focusTeam === t.id;
-        const r = u * 1.45 * big * (mine ? 1.15 : 1);
+        const sign = callsign(t.id, t.kind);
+        const h = u * 2.1 * big * (mine ? 1.12 : 1);
+        const w = h * (sign.length <= 2 ? 1.5 : sign.length === 3 ? 1.9 : 2.3);
+        const r = h / 2;
         const post = byId.get(t.place)?.name;
+        // Which way the team is going: towards the next stretch of its route.
+        const way = !free && !there ? allRoutes.find((one) => one.team === t.id) : undefined;
+        let going: number | null = null;
+        if (way && way.points.length > 1) {
+          let near = 0;
+          let best = Infinity;
+          way.points.forEach((pt, i) => { const dd = Math.hypot(pt.x - t.x, pt.y - t.y); if (dd < best) { best = dd; near = i; } });
+          const ahead = way.points[Math.min(way.points.length - 1, near + 3)];
+          if (Math.hypot(ahead.x - t.x, ahead.y - t.y) > 1) going = (Math.atan2(ahead.y - t.y, ahead.x - t.x) * 180) / Math.PI;
+        }
+        const ring = job ? COLOUR_HEX[job.colour] : c.ink;
         return (
           // The team glides to its new position instead of jumping there each second.
           <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: `transform ${GLIDE} linear`, cursor: onSelectTeam ? "pointer" : undefined }}
             onClick={onSelectTeam ? (e) => { if (!dragged.current && !onPickPoint) { e.stopPropagation(); onSelectTeam(t.id); } } : undefined}
-            {...hint(mine ? `${t.name} (you)` : t.name, `${kind.label} · ${free ? "free" : `on case ${t.case}`}${post ? ` · post: ${post}` : ""}`)}>
+            {...hint(mine ? `${t.name} (you)` : t.name, `${kind.label} · ${free ? "free" : there ? `with the person, case ${t.case}` : `on the way, case ${t.case}`}${post ? ` · post: ${post}` : ""}`)}>
             {mine && following ? (
               // You, as an arrow that points the way you are really moving. At a corner the arrow turns first,
               // then the map swings round under it.
               <g style={{ transform: `rotate(${heading ?? -turn}deg)`, transition: "transform 0.5s ease-out" }}>
-                <circle r={r * 1.9} fill={kind.hex} opacity={0.22} />
-                <path d={`M0,${-r * 1.5} L${r * 1.15},${r * 1.15} L0,${r * 0.55} L${-r * 1.15},${r * 1.15} Z`} fill="#fff" stroke={kind.hex} strokeWidth={r * 0.28} strokeLinejoin="round" />
+                <circle r={h * 1.7} fill={kind.hex} opacity={0.2} />
+                <path d={`M0,${-h * 1.3} L${h},${h} L0,${h * 0.48} L${-h},${h} Z`} fill="#fff" stroke={kind.hex} strokeWidth={h * 0.24} strokeLinejoin="round" />
               </g>
             ) : (
-              <g style={following ? { transform: `rotate(${-turn}deg)`, transition: `transform ${GLIDE} linear` } : undefined}>
-                {mine ? <rect x={-r * 1.5} y={-r * 1.5} width={r * 3} height={r * 3} rx={r * 0.7} fill="none" stroke={kind.hex} strokeWidth={r * 0.2} /> : null}
-                <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={r * 0.45} fill={free ? kind.hex : "#fff"} stroke={free ? "#fff" : kind.hex} strokeWidth={r * 0.18} />
-                <kind.Icon x={-r * 0.62} y={-r * 0.62} width={r * 1.24} height={r * 1.24} color={free ? "#fff" : kind.hex} strokeWidth={2.6} />
-              </g>
+              <>
+                {going !== null && !following ? (
+                  <path d={`M${w / 2 + h * 0.62},0 L${w / 2 + h * 0.2},${-h * 0.3} L${w / 2 + h * 0.2},${h * 0.3} Z`} fill={ring} stroke={c.plate} strokeWidth={h * 0.06} strokeLinejoin="round"
+                    transform={`rotate(${going})`} />
+                ) : null}
+                <g style={following ? { transform: `rotate(${-turn}deg)`, transition: `transform ${GLIDE} linear` } : undefined}>
+                  {mine ? <rect x={-w / 2 - h * 0.42} y={-h * 0.92} width={w + h * 0.84} height={h * 1.84} rx={h * 0.92} fill="none" stroke={c.accent} strokeWidth={h * 0.1} /> : null}
+                  {free ? null : (
+                    <rect x={-w / 2 - h * 0.2} y={-h * 0.7} width={w + h * 0.4} height={h * 1.4} rx={h * 0.7} fill="none" stroke={ring} strokeWidth={h * 0.11}
+                      strokeDasharray={there ? undefined : `${h * 0.34} ${h * 0.26}`}>
+                      {there ? null : <animate attributeName="stroke-dashoffset" from={h * 0.6} to="0" dur="0.9s" repeatCount="indefinite" />}
+                    </rect>
+                  )}
+                  <rect x={-w / 2} y={-r} width={w} height={h} rx={r} fill={kind.hex} stroke={c.plate} strokeWidth={h * 0.07} />
+                  <rect x={-w / 2} y={-r} width={w} height={h} rx={r} fill="none" stroke="#fff" strokeOpacity={0.28} strokeWidth={h * 0.035} />
+                  <text x={0} y={h * 0.03} fill="#fff" fontSize={h * 0.56} fontWeight={700} letterSpacing="0.03em" textAnchor="middle" dominantBaseline="central" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {sign}
+                  </text>
+                </g>
+              </>
             )}
           </g>
         );
       })}
 
       {/* Requests: the largest mark on the map, in the case's colour, with what it is inside.
-          Two rings breathe out slowly; it is not a strobe. */}
+          Two fine rings breathe out slowly; it is not a strobe. */}
       {cases.map((k) => {
         const hex = COLOUR_HEX[k.colour];
-        const r = u * 1.9 * big;
+        const r = u * 1.55 * big;
         const picked = selectedCase === k.id;
         const KindIcon = KIND[k.kind].Icon;
+        const b = r * 1.75; // the brackets of the chosen request
+        const arm = r * 0.55;
         return (
           <g key={k.id} onClick={onSelectCase ? () => { if (!dragged.current) onSelectCase(k.id); } : undefined} style={{ cursor: onSelectCase ? "pointer" : "default", ...keepUp(k.x, k.y) }}
             {...hint(KIND[k.kind].short, `${byId.get(k.place)?.name ?? k.place} · ${STATUS[k.status]}${k.team ? ` · ${state?.teams.find((t) => t.id === k.team)?.name ?? k.team}` : ""}`)}>
             {k.status !== "with_person"
-              ? [0, 0.9].map((delay) => (
-                  <circle key={delay} cx={k.x} cy={k.y} r={r} fill={hex} opacity={0}>
-                    <animate attributeName="r" values={`${r};${r * 3.2}`} dur="1.8s" begin={`${delay}s`} repeatCount="indefinite" />
-                    <animate attributeName="opacity" values="0.45;0" dur="1.8s" begin={`${delay}s`} repeatCount="indefinite" />
+              ? [0, 1.1].map((delay) => (
+                  <circle key={delay} cx={k.x} cy={k.y} r={r} fill={hex} fillOpacity={0.12} stroke={hex} strokeWidth={r * 0.1} opacity={0}>
+                    <animate attributeName="r" values={`${r};${r * 3.4}`} dur="2.2s" begin={`${delay}s`} repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0.9;0" dur="2.2s" begin={`${delay}s`} repeatCount="indefinite" />
                   </circle>
                 ))
               : null}
-            {picked ? <circle cx={k.x} cy={k.y} r={r * 1.55} fill="none" stroke={c.ink} strokeWidth={r * 0.16} /> : null}
-            <circle cx={k.x} cy={k.y} r={r * 1.14} fill={theme === "dark" ? "#000" : "#171b26"} />
-            <circle cx={k.x} cy={k.y} r={r} fill={hex} stroke="#fff" strokeWidth={r * 0.2} />
-            <KindIcon x={k.x - r * 0.6} y={k.y - r * 0.6} width={r * 1.2} height={r * 1.2} color="#fff" strokeWidth={2.6} />
             {k.urgency === 1 ? (
-              <g>
-                <circle cx={k.x + r * 0.85} cy={k.y - r * 0.85} r={r * 0.48} fill="#c81e1e" stroke="#fff" strokeWidth={r * 0.1} />
-                <text x={k.x + r * 0.85} y={k.y - r * 0.85} fill="#fff" fontSize={r * 0.7} fontWeight={900} textAnchor="middle" dominantBaseline="central">!</text>
+              // Critical: a second, red ring with four ticks, like a target.
+              <g stroke={c.danger} strokeWidth={r * 0.13} fill="none" strokeLinecap="round">
+                <circle cx={k.x} cy={k.y} r={r * 1.38} />
+                {[0, 90, 180, 270].map((a) => (
+                  <line key={a} x1={k.x} y1={k.y - r * 1.38} x2={k.x} y2={k.y - r * 1.75} transform={`rotate(${a} ${k.x} ${k.y})`} />
+                ))}
               </g>
             ) : null}
+            {picked ? (
+              <path fill="none" stroke={c.ink} strokeWidth={r * 0.14} strokeLinecap="round" strokeLinejoin="round"
+                d={[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => `M${k.x + sx * b},${k.y + sy * (b - arm)}L${k.x + sx * b},${k.y + sy * b}L${k.x + sx * (b - arm)},${k.y + sy * b}`).join("")} />
+            ) : null}
+            <circle cx={k.x} cy={k.y} r={r * 1.12} fill={c.plate} />
+            <circle cx={k.x} cy={k.y} r={r} fill={hex} stroke="#fff" strokeWidth={r * 0.13} />
+            <KindIcon x={k.x - r * 0.6} y={k.y - r * 0.6} width={r * 1.2} height={r * 1.2} color="#fff" strokeWidth={2.2} />
           </g>
         );
       })}
@@ -811,6 +952,24 @@ export function SiteMap({
             >
               {callout.node}
             </div>
+          </div>
+        );
+      })() : null}
+
+      {/* North, and a scale that follows the zoom. Only on the control room's map. */}
+      {chrome === "glass" && !following && fit > 0 ? (() => {
+        const bar = scaleLength(1 / (fit * zoom.z));
+        return (
+          <div style={{ position: "absolute", right: 72, bottom: 18, display: "flex", alignItems: "flex-end", gap: 14, pointerEvents: "none", color: c.label, fontSize: 11, letterSpacing: "0.08em", fontVariantNumeric: "tabular-nums" }}>
+            <div style={{ textAlign: "center" }}>
+              <div style={{ marginBottom: 3 }}>{bar.metres} M</div>
+              <div style={{ width: bar.pixels, height: 5, borderLeft: `1px solid ${c.label}`, borderRight: `1px solid ${c.label}`, borderBottom: `1px solid ${c.label}`, transition: "width 160ms ease-out" }} />
+            </div>
+            <svg width={16} height={26} viewBox="0 0 16 26" aria-label="North is up">
+              <path d="M8 1.500L13.500 15H8z" fill={c.label} />
+              <path d="M8 1.500L2.500 15H8z" fill="none" stroke={c.label} strokeWidth={1} strokeLinejoin="round" />
+              <text x={8} y={25} fill={c.label} fontSize={8.500} fontWeight={600} textAnchor="middle">N</text>
+            </svg>
           </div>
         );
       })() : null}
