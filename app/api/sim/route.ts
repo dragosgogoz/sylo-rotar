@@ -1,7 +1,8 @@
 import { Refusal, setCallerZone } from "@/lib/cases";
+import { setEnds, setStarts, surge } from "@/lib/crowd";
 import { answer, readBody } from "@/lib/http";
 import { loadSite } from "@/lib/site";
-import { book, reset, save, tools } from "@/lib/store";
+import { book, crowd, reset, save, tools } from "@/lib/store";
 
 const ACTIONS: { [action: string]: "stage" | "place" | null } = {
   set_starts: "stage",
@@ -11,9 +12,7 @@ const ACTIONS: { [action: string]: "stage" | "place" | null } = {
   reset: null,
 };
 
-// POST /api/sim: the control page.
-// "caller_zone" and "reset" work. The crowd actions are checked and do
-// nothing until step 4.
+// POST /api/sim: the control page drives the simulated crowd.
 export async function POST(request: Request) {
   const input = await readBody(request);
   return answer(() => {
@@ -23,18 +22,17 @@ export async function POST(request: Request) {
       throw new Refusal(400, `"action" must be one of: ${Object.keys(ACTIONS).join(", ")}.`);
     }
     const needs = ACTIONS[action];
-    const placeId = needs ? body[needs] : undefined;
-    if (needs) {
-      if (typeof placeId !== "string" || placeId === "") {
-        throw new Refusal(400, `"${action}" needs "${needs}", a place id.`);
-      }
-      if (!loadSite().places.some((p) => p.id === placeId)) {
-        throw new Refusal(400, `"${placeId}" is not a place on this site.`);
-      }
+    const placeId = (needs ? body[needs] : "") as string;
+    if (needs && (typeof placeId !== "string" || placeId === "")) {
+      throw new Refusal(400, `"${action}" needs "${needs}", a place id.`);
     }
+
+    if (action === "set_starts") setStarts(crowd(), placeId, Math.random);
+    if (action === "set_ends") setEnds(crowd(), placeId, Math.random);
+    if (action === "surge") surge(crowd(), placeId, Math.random);
     if (action === "reset") reset();
     if (action === "caller_zone") {
-      setCallerZone(book(), loadSite(), placeId as string, tools());
+      setCallerZone(book(), loadSite(), placeId, tools());
       save();
     }
     return { ok: true };

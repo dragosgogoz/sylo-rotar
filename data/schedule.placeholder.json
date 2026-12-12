@@ -1,0 +1,4 @@
+[
+  { "artist": "Vela North", "stage": "main-stage", "set_start": "2027-08-06T20:00", "set_end": "2027-08-06T21:00", "expected_crowd": 14000 },
+  { "artist": "The Low Tides", "stage": "main-stage", "set_start": "2027-08-06T22:00", "set_end": "2027-08-06T23:30", "expected_crowd": 45000 }
+]
