@@ -218,6 +218,12 @@ export function SiteMap({
   theme = "light",
   compact = false,
   follow = false,
+  inset,
+  focus,
+  callout,
+  onSelectTeam,
+  hide,
+  chrome = "plain",
   className,
 }: {
   site: SiteWithGround;
@@ -240,6 +246,17 @@ export function SiteMap({
   compact?: boolean;
   /** For a responder on the way: the map stays under them like a navigation app, the way ahead pointing up. */
   follow?: boolean;
+  /** Screen pixels to keep clear on each side (for panels that float over the map). The site is fitted into what is left. */
+  inset?: { top?: number; right?: number; bottom?: number; left?: number };
+  /** A spot the camera eases to (in metres on the plan). `cx`/`cy` say where on the screen it should land, 0 to 1. Null eases back to the whole site. */
+  focus?: { key: string; x: number; y: number; zoom?: number; cx?: number; cy?: number } | null;
+  /** A small card pinned to a spot on the plan; it stays on that spot while the map moves. */
+  callout?: { x: number; y: number; node: React.ReactNode } | null;
+  onSelectTeam?: (id: string) => void;
+  /** Layers to leave out. */
+  hide?: { dots?: boolean; heat?: boolean; poles?: boolean; staff?: boolean };
+  /** "glass": the zoom buttons and labels in the look of the control room. */
+  chrome?: "plain" | "glass";
   className?: string;
 }) {
   const soft = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -260,9 +277,15 @@ export function SiteMap({
     return () => watcher.disconnect();
   }, []);
   // How the whole site sits in that space before any zoom: pixels per metre, and the margins.
-  const fit = size.w && size.h ? Math.min(size.w / box.w, size.h / box.h) : 0;
-  const left = (size.w - box.w * fit) / 2;
-  const top = (size.h - box.h * fit) / 2;
+  const padL = follow ? 0 : inset?.left ?? 0;
+  const padR = follow ? 0 : inset?.right ?? 0;
+  const padT = follow ? 0 : inset?.top ?? 0;
+  const padB = follow ? 0 : inset?.bottom ?? 0;
+  const roomW = Math.max(1, size.w - padL - padR);
+  const roomH = Math.max(1, size.h - padT - padB);
+  const fit = size.w && size.h ? Math.min(roomW / box.w, roomH / box.h) : 0;
+  const left = padL + (roomW - box.w * fit) / 2;
+  const top = padT + (roomH - box.h * fit) / 2;
 
   // --- The camera that follows a responder ---------------------------------
   // Where the team is, which way the route goes next, and how much is left.
@@ -327,6 +350,38 @@ export function SiteMap({
   const dragged = useRef(false);
   const [moving, setMoving] = useState(false);
 
+  // The camera eases to a chosen spot, and back to the whole site when there is none.
+  const [glide, setGlide] = useState(false);
+  const focused = useRef(false);
+  const focusKey = focus?.key ?? null;
+  const fx = focus?.x;
+  const fy = focus?.y;
+  const fz = focus?.zoom ?? 2.2;
+  const fcx = focus?.cx ?? 0.5;
+  const fcy = focus?.cy ?? 0.5;
+  useEffect(() => {
+    if (follow || fit <= 0) return;
+    const want = focusKey !== null && fx !== undefined && fy !== undefined;
+    if (!want && !focused.current) return;
+    let to = { z: 1, x: 0, y: 0 };
+    if (want) {
+      const px = left + (fx - box.x) * fit;
+      const py = top + (fy - box.y) * fit;
+      to = { z: fz, x: size.w * fcx - px * fz, y: size.h * fcy - py * fz };
+    }
+    // On the next frame, so the slow glide is switched on in the same paint as the move.
+    const frame = requestAnimationFrame(() => {
+      focused.current = want;
+      setGlide(true);
+      setZoom(to);
+    });
+    const timer = setTimeout(() => setGlide(false), 800);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [follow, focusKey, fx, fy, fz, fcx, fcy, fit, left, top, box.x, box.y, size.w, size.h]);
+
   function zoomAt(factor: number, cx: number, cy: number) {
     setZoom((old) => {
       const z = Math.min(8, Math.max(1, old.z * factor));
@@ -387,7 +442,7 @@ export function SiteMap({
         transition: settled ? `transform ${GLIDE} linear` : "none",
         willChange: "transform",
       }
-    : { width: "100%", height: "100%", transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`, transition: moving ? "none" : "transform 160ms ease-out" };
+    : { width: "100%", height: "100%", transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`, transition: moving ? "none" : glide ? "transform 720ms cubic-bezier(0.22, 1, 0.36, 1)" : "transform 160ms ease-out" };
   /** Keeps a label or an icon upright while the map turns under it. */
   const keepUp = (x: number, y: number): React.CSSProperties | undefined =>
     following ? { transform: `translate(${x}px, ${y}px) rotate(${-turn}deg) translate(${-x}px, ${-y}px)`, transition: `transform ${GLIDE} linear` } : undefined;
@@ -471,6 +526,7 @@ export function SiteMap({
       onWheel={following ? undefined : (e) => { const at = local(e); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, at.x, at.y); }}
     >
     <div style={{ position: "absolute", left: 0, top: 0, transformOrigin: "0 0", ...camera }}>
+    <div style={{ position: "absolute", left: padL, top: padT, right: padR, bottom: padB, transition: "left 320ms ease, right 320ms ease" }}>
     {/* 1. The ground: drawn once. */}
     <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} width="100%" height="100%" style={layer} aria-hidden>
       <defs>
@@ -488,8 +544,8 @@ export function SiteMap({
       {ground ? (
         <>
           <path d={ground.all} fill={c.ground} filter={`url(#${soft})`} />
-          <path d={ground.staff} fill={c.staff} filter={`url(#${soft})`} />
-          <path d={ground.lane} fill={c.lane} filter={`url(#${soft})`} opacity={0.9} />
+          {hide?.staff ? null : <path d={ground.staff} fill={c.staff} filter={`url(#${soft})`} />}
+          {hide?.staff ? null : <path d={ground.lane} fill={c.lane} filter={`url(#${soft})`} opacity={0.9} />}
         </>
       ) : (
         <g filter={`url(#${soft})`}>
@@ -515,7 +571,7 @@ export function SiteMap({
       {/* Crowd heat: fields always, other public places only when they fill up.
           A light blur lets neighbouring zones run into each other, like heat, not boxes. */}
       <g filter={`url(#${soft}heat)`}>
-      {site.places.map((p) => {
+      {(hide?.heat ? [] : site.places).map((p) => {
         const level = state?.level[p.id] ?? 1;
         if (p.type === "arena") {
           return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
@@ -533,13 +589,13 @@ export function SiteMap({
 
     {/* 2. The crowd: redrawn once a second. A few thousand dots are one path; about 100,000 are painted on a canvas. */}
     <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} width="100%" height="100%" style={{ ...layer, pointerEvents: "none" }} aria-hidden>
-      {manyDots && state ? (
+      {manyDots && state && !hide?.dots ? (
         <foreignObject x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="none">
           <CrowdCanvas dots={state.dots} per={dotsPer} box={box} colour={c.dot} />
         </foreignObject>
       ) : null}
       <path
-        d={dots}
+        d={hide?.dots ? "" : dots}
         style={compact || manyDots || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
         stroke={c.dot}
         strokeWidth={Math.max(1.2, u * 0.3)}
@@ -646,7 +702,7 @@ export function SiteMap({
 
       {/* Sylo poles: quiet dots. Along a team's way they light up one after another, towards the person. */}
       <style>{`@keyframes sylo-light { 0% { opacity: 0.95; transform: scale(1); } 45% { opacity: 0; transform: scale(2.6); } 100% { opacity: 0; transform: scale(2.6); } }`}</style>
-      {(site.poles ?? []).map((pole) => {
+      {(hide?.poles ? [] : site.poles ?? []).map((pole) => {
         const on = lit.get(pole.id);
         const r = u * (on ? 0.85 * big : compact ? 0.5 : 0.36);
         return (
@@ -677,7 +733,8 @@ export function SiteMap({
         const post = byId.get(t.place)?.name;
         return (
           // The team glides to its new position instead of jumping there each second.
-          <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: `transform ${GLIDE} linear` }}
+          <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: `transform ${GLIDE} linear`, cursor: onSelectTeam ? "pointer" : undefined }}
+            onClick={onSelectTeam ? (e) => { if (!dragged.current && !onPickPoint) { e.stopPropagation(); onSelectTeam(t.id); } } : undefined}
             {...hint(mine ? `${t.name} (you)` : t.name, `${kind.label} · ${free ? "free" : `on case ${t.case}`}${post ? ` · post: ${post}` : ""}`)}>
             {mine && following ? (
               // You, as an arrow that points the way you are really moving. At a corner the arrow turns first,
@@ -730,21 +787,43 @@ export function SiteMap({
       })}
     </svg>
     </div>
+    </div>
 
       {tip ? (
-        <div style={{ position: "absolute", left: Math.min(tip.x + 14, Math.max(0, size.w - 230)), top: Math.max(4, tip.y - 54), maxWidth: 220, pointerEvents: "none", zIndex: 5, background: "#171b26", color: "#fff", borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: 1.3, boxShadow: "0 0 0 1px rgba(255,255,255,0.15)" }}>
+        <div style={{ position: "absolute", left: Math.min(tip.x + 14, Math.max(0, size.w - 230)), top: Math.max(4, tip.y - 54), maxWidth: 220, pointerEvents: "none", zIndex: 5, background: chrome === "glass" ? "rgba(16,20,29,0.86)" : "#171b26", backdropFilter: chrome === "glass" ? "blur(12px)" : undefined, color: "#fff", borderRadius: chrome === "glass" ? 10 : 8, padding: "6px 10px", fontSize: 13, lineHeight: 1.3, boxShadow: "0 0 0 1px rgba(255,255,255,0.15)" }}>
           <div style={{ fontWeight: 700 }}>{tip.title}</div>
           {tip.more ? <div style={{ opacity: 0.8 }}>{tip.more}</div> : null}
         </div>
       ) : null}
 
+      {/* A card pinned to a spot on the plan. It rides the same move as the map, so it never drifts off its pin. */}
+      {callout && fit > 0 && !following ? (() => {
+        const sx = zoom.x + (left + (callout.x - box.x) * fit) * zoom.z;
+        const sy = zoom.y + (top + (callout.y - box.y) * fit) * zoom.z;
+        const toLeft = sx > size.w - 340;
+        const below = sy < 230;
+        return (
+          <div style={{ position: "absolute", left: 0, top: 0, zIndex: 6, pointerEvents: "none", transform: `translate(${sx}px, ${sy}px)`, transition: camera.transition }}>
+            <div
+              style={{ position: "absolute", pointerEvents: "auto", [toLeft ? "right" : "left"]: 26, [below ? "top" : "bottom"]: 18 }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+            >
+              {callout.node}
+            </div>
+          </div>
+        );
+      })() : null}
+
       {/* Zoom buttons. A wheel, a pinch and a drag work too. */}
       {!following ? (
-        <div style={{ position: "absolute", right: 10, bottom: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ position: "absolute", right: chrome === "glass" ? 16 : 10, bottom: chrome === "glass" ? 16 : 10, display: "flex", flexDirection: "column", gap: 6 }}>
           {([["+", 1.5], ["−", 1 / 1.5]] as const).map(([label, factor]) => (
             <button key={label} type="button" aria-label={label === "+" ? "Zoom in" : "Zoom out"}
               onClick={(e) => { e.stopPropagation(); zoomAt(factor, size.w / 2, size.h / 2); }}
-              style={{ width: 36, height: 36, borderRadius: 8, fontSize: 20, fontWeight: 700, lineHeight: 1, background: theme === "dark" ? "rgba(0,0,0,0.7)" : "#fff", color: theme === "dark" ? "#fff" : "#171b26", border: `1px solid ${theme === "dark" ? "#3a4257" : "#dde2ea"}` }}>
+              style={chrome === "glass"
+                ? { width: 40, height: 40, borderRadius: 12, fontSize: 20, fontWeight: 500, lineHeight: 1, background: "rgba(16,20,29,0.72)", backdropFilter: "blur(16px)", color: "#e8ebf2", border: "1px solid rgba(255,255,255,0.09)", boxShadow: "0 8px 32px rgba(0,0,0,0.45)" }
+                : { width: 36, height: 36, borderRadius: 8, fontSize: 20, fontWeight: 700, lineHeight: 1, background: theme === "dark" ? "rgba(0,0,0,0.7)" : "#fff", color: theme === "dark" ? "#fff" : "#171b26", border: `1px solid ${theme === "dark" ? "#3a4257" : "#dde2ea"}` }}>
               {label}
             </button>
           ))}
