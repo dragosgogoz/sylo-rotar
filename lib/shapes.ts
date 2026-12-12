@@ -1,0 +1,147 @@
+// The shared shapes. They mirror the contract at the end of docs/FRONTEND.md
+// and docs/BACKEND.md. Change the contract first, in both files, then this.
+
+export type PlaceType =
+  | "stage"
+  | "arena"
+  | "junction"
+  | "entrance"
+  | "gate"
+  | "food"
+  | "service"
+  | "medical"
+  | "security"
+  | "backstage"
+  | "hub";
+
+export type PathUse = "public" | "emergency" | "service";
+
+export type Place = {
+  id: string;
+  name: string;
+  type: PlaceType;
+  /** Metres. x and y are the top-left corner. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type Path = {
+  from: string;
+  to: string;
+  use: PathUse;
+  /** Metres. */
+  width: number;
+};
+
+export type Site = {
+  name: string;
+  width: number;
+  height: number;
+  places: Place[];
+  paths: Path[];
+};
+
+export type CaseKind = "collapsed" | "hurt" | "unsafe" | "tight" | "lost" | "other";
+export type TeamKind = "medic" | "security" | "steward";
+export type Colour = "green" | "blue" | "magenta" | "orange";
+export type CaseStatus = "open" | "assigned" | "with_person" | "closed";
+export type Level = 1 | 2 | 3 | 4 | 5;
+
+export type Case = {
+  id: string;
+  kind: CaseKind;
+  /** null: the case stays with the hub. */
+  team_kind: TeamKind | null;
+  /** 1 is the most urgent. */
+  urgency: 1 | 2 | 3;
+  x: number;
+  y: number;
+  place: string;
+  note: string;
+  colour: Colour;
+  blink: boolean;
+  status: CaseStatus;
+  suggested_team: string | null;
+  team: string | null;
+  minutes: number | null;
+  opened_at: string;
+  assigned_at: string | null;
+  with_person_at: string | null;
+  closed_at: string | null;
+};
+
+export type Team = {
+  id: string;
+  name: string;
+  kind: TeamKind;
+  x: number;
+  y: number;
+  place: string;
+  status: "free" | "busy";
+  case: string | null;
+};
+
+export type Point = { x: number; y: number };
+
+export type Warning = { place: string; level: number; reports: number; since: string };
+
+export type State = {
+  now: string;
+  cases: Case[];
+  teams: Team[];
+  dots: Point[];
+  people_per_dot: number;
+  level: { [placeId: string]: Level };
+  warnings: Warning[];
+};
+
+export type NewCase = {
+  kind: CaseKind;
+  device: string;
+  x?: number;
+  y?: number;
+  place?: string;
+};
+
+export type FanView = {
+  case: Case;
+  team_name: string | null;
+  message: string;
+};
+
+export type Route = {
+  case: string;
+  team: string;
+  stops: string[];
+  entry: string;
+  zone: string;
+  metres_in: number;
+  minutes: number;
+  points: Point[];
+  changed_because: string | null;
+};
+
+export type SimAction =
+  | { action: "set_starts"; stage: string }
+  | { action: "set_ends"; stage: string }
+  | { action: "surge"; place: string }
+  | { action: "caller_zone"; place: string }
+  | { action: "reset" };
+
+export type ApiError = { error: string };
+
+export const CASE_KINDS: CaseKind[] = ["collapsed", "hurt", "unsafe", "tight", "lost", "other"];
+
+/** What each button means. The backend applies it; the frontend only sends the kind. */
+export const KIND_RULES: {
+  [K in CaseKind]: { team_kind: TeamKind | null; urgency: 1 | 2 | 3; blink: boolean };
+} = {
+  collapsed: { team_kind: "medic", urgency: 1, blink: true },
+  hurt: { team_kind: "medic", urgency: 2, blink: true },
+  unsafe: { team_kind: "security", urgency: 2, blink: false },
+  tight: { team_kind: null, urgency: 3, blink: false },
+  lost: { team_kind: "steward", urgency: 3, blink: true },
+  other: { team_kind: null, urgency: 3, blink: false },
+};
