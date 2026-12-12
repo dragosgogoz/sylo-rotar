@@ -17,7 +17,9 @@ import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { COLOUR_HEX, minutesText } from "@/components/labels";
 
 const STAGE = { w: 1920, h: 1080 };
-const CALLER_ZONE = "main-arena-mid-east";
+const CALLER_ZONE = "main-arena-far-east";
+/** In the film a Sylo lights up when it stands within this many metres of the team's way. */
+const POLE_REACH = 45;
 const SCREEN_PLACE = "main-stage";
 /** The width of the big map in pixels before the camera zooms; its crowd is painted at this size. */
 const MAP_W = 2800;
@@ -45,31 +47,31 @@ type Scene = {
 };
 
 const SCENES: Scene[] = [
-  { at: 0, name: "hook", title: "150,000 people. One field.", show: {}, look: "field", centre: { x: 960, y: 540 }, light: 0.8, move: 9000 },
-  { at: 3.0, name: "hook2", title: "Someone just collapsed.", sub: "How do they ask for help — and how does help find them?", show: {}, look: "field", centre: { x: 960, y: 540 }, light: 0.6, move: 9000 },
-  { at: 6.0, name: "title", title: "Sylo", sub: "The help line for a festival crowd. One tap to ask. The fastest safe way for the team.", show: {}, look: "site", centre: { x: 960, y: 540 }, light: 0.28, move: 2200 },
+  { at: 0, name: "hook", title: "150,000 people. One field.", show: {}, look: "site", centre: { x: 960, y: 540 }, light: 0.85, move: 3200 },
+  { at: 3.0, name: "hook2", title: "Someone just collapsed.", sub: "How do they ask for help — and how does help find them?", show: {}, look: "field", centre: { x: 960, y: 690 }, light: 0.9, move: 2400 },
+  { at: 5.8, name: "title", title: "Sylo", sub: "The help line for a festival crowd. One tap to ask. The fastest safe way for the team.", show: {}, look: "field", centre: { x: 960, y: 690 }, light: 0.22, move: 1500 },
   {
-    at: 8.6, name: "tap", step: 1, title: "One tap.", sub: "No app, no account. The code on the wristband opens it.",
-    show: { P: { x: 960, y: 478, s: 0.9, o: 1 } }, look: "site", centre: { x: 960, y: 470 }, light: 0.22, move: 1800,
+    at: 8.2, name: "tap", step: 1, title: "One tap.", sub: "No app, no account. The code on the wristband opens it.",
+    show: { P: { x: 960, y: 478, s: 0.9, o: 1 } }, look: "field", centre: { x: 960, y: 690 }, light: 0.2, move: 1500,
   },
   {
-    at: 13.6, name: "seen", step: 2, title: "Sylo knows where.", sub: "The control room sees the call at once, on the live map of the whole crowd.",
-    show: { H: { x: 1545, y: 290, s: 0.43, o: 1 } }, look: "caller", centre: { x: 800, y: 470 }, light: 1, move: 2200,
+    at: 12.8, name: "seen", step: 2, title: "Sylo knows where.", sub: "The control room sees the call at once, on the live map of the whole crowd.",
+    show: { H: { x: 1545, y: 290, s: 0.43, o: 1 } }, look: "caller", centre: { x: 800, y: 470 }, light: 1, move: 1800,
   },
   {
-    at: 19.0, name: "take", step: 3, title: "The nearest medic takes the case.", sub: "A beep, one tap. A person always decides.",
-    show: { M: { x: 1400, y: 478, s: 0.9, o: 1 } }, look: "way", centre: { x: 640, y: 470 }, light: 0.5, move: 1800,
+    at: 17.6, name: "take", step: 3, title: "The nearest medic takes the case.", sub: "A beep, one tap. A person always decides.",
+    show: { M: { x: 1400, y: 478, s: 0.9, o: 1 } }, look: "caller", centre: { x: 640, y: 470 }, light: 0.5, move: 1800,
   },
   {
-    at: 24.6, name: "way", step: 4, title: "The fastest safe way, through the crowd.", sub: "Planned on the ground people can walk on, and re-planned as the crowd moves.",
+    at: 22.0, name: "sylos", step: 4, title: "Sylos light the way.", sub: "Light poles across the site. The ones on the team's way switch on, towards the person.",
+    show: {}, look: "way", centre: { x: 1180, y: 470 }, light: 1, move: 2000,
+  },
+  {
+    at: 31.2, name: "way", step: 5, title: "The fastest safe way, through the crowd.", sub: "Planned on the ground people can walk on, and re-planned as the crowd moves.",
     show: { M: { x: 1712, y: 478, s: 0.76, o: 1 } }, look: "medic", centre: { x: 1040, y: 470 }, light: 1, move: 1800,
   },
   {
-    at: 31.0, name: "sylos", step: 5, title: "Sylos light the way.", sub: "The medic follows the lights. The crowd sees where help is coming from.",
-    show: { M: { x: 1712, y: 478, s: 0.76, o: 1 } }, look: "way", centre: { x: 1060, y: 470 }, light: 1, move: 2000,
-  },
-  {
-    at: 38.0, name: "screens", step: 6, title: "The crowd makes space.", sub: "Screens near the incident show which way to move. The phone blinks in the same colour.",
+    at: 38.2, name: "screens", step: 6, title: "The crowd makes space.", sub: "Screens near the incident show which way to move. The phone blinks in the same colour.",
     show: { P: { x: 300, y: 478, s: 0.88, o: 1 }, S: { x: 1205, y: 452, s: 0.86, o: 1 } }, look: "way", centre: { x: 960, y: 470 }, light: 0.14, move: 1800,
   },
   {
@@ -88,7 +90,11 @@ async function tap(frame: HTMLIFrameElement | null, words: string): Promise<bool
   if (!doc) return false;
   const button = [...doc.querySelectorAll<HTMLElement>("button, a")].find((b) => b.innerText.toLowerCase().includes(words.toLowerCase()));
   if (!button) return false;
-  button.scrollIntoView({ block: "center" });
+  // Bring the button into view inside its own page only. scrollIntoView would also scroll the film's stage.
+  const view = doc.scrollingElement;
+  const seen = button.getBoundingClientRect();
+  const tall = doc.documentElement.clientHeight;
+  if (view && (seen.top < 0 || seen.bottom > tall)) view.scrollTop += seen.top + seen.height / 2 - tall / 2;
   const box = button.getBoundingClientRect();
   const ring = doc.createElement("div");
   ring.style.cssText = `position:fixed;left:${box.left + box.width / 2 - 34}px;top:${box.top + box.height / 2 - 34}px;width:68px;height:68px;border-radius:50%;background:rgba(255,255,255,.55);border:3px solid #fff;z-index:99999;pointer-events:none;box-shadow:0 0 0 2px rgba(0,0,0,.35)`;
@@ -142,7 +148,7 @@ export default function Trailer() {
     SCENES.forEach((s, i) => at(s.at).then(() => setScene(i)));
 
     // The taps. Each is a real tap on the real page.
-    await at(10.2);
+    await at(9.6);
     await tap(refP.current, "collapsed");
     // Which team does the backend call nearest? Open that team's page on the second phone.
     await wait(1200);
@@ -150,7 +156,7 @@ export default function Trailer() {
     const opened = first.cases.find((c) => c.status === "open" && c.kind === "collapsed");
     if (opened?.suggested_team) setMedic(`/team/${opened.suggested_team}`);
 
-    await at(20.6);
+    await at(19.0);
     await tap(refM.current, "take this case");
 
     // "With the person" when the team's pin reaches the caller, and at 51.4 s at the latest.
@@ -221,24 +227,35 @@ export default function Trailer() {
 
   const field = useMemo(() => {
     const zone = site?.places.find((p) => p.id === CALLER_ZONE);
-    return zone ? { x: zone.x - 60, y: zone.y + 20 } : { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
+    return zone ? { x: zone.x + zone.width / 2, y: zone.y + zone.height / 2 } : { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
   }, [site, frame.x, frame.y, frame.w, frame.h]);
+
+  // A shot of the whole way holds still: it keeps the way as it was when the shot began (or when the team set off).
+  const [held, setHeld] = useState<{ scene: number; from: Point; way: Point[] } | null>(null);
+  if (on && now.look === "way" && team && route && route.points.length > 1 && held?.scene !== scene) setHeld({ scene, from: { x: team.x, y: team.y }, way: route.points });
+  const from = held?.scene === scene ? held.from : null;
+  const way = useMemo(() => (held?.scene === scene ? held.way : []), [held, scene]);
+  // The Sylos on that way, from the team to the person, and which of them are still ahead of the team.
+  const sylos = useMemo(() => along(site?.poles ?? [], way), [site, way]);
+  const ahead = useMemo(() => new Set(along(site?.poles ?? [], route?.points ?? []).map((p) => p.id)), [site, route]);
 
   // Where the camera points (metres on the plan) and how close it is (pixels per metre on the stage).
   const cam = useMemo(() => {
     const whole = { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2, ppm: Math.min(1700 / frame.w, 900 / frame.h) };
     if (!on) return whole;
-    if (now.look === "field") return { ...field, ppm: now.name === "hook" ? 2.4 : 3.1 };
+    if (now.name === "hook") return { ...whole, ppm: whole.ppm * 1.1 };
+    if (now.look === "field") return { ...field, ppm: 3.6 };
     if (now.look === "caller" && call) return { x: call.x, y: call.y, ppm: now.name === "found" ? 5.4 : 4.4 };
     if (now.look === "medic" && team) return { x: team.x, y: team.y, ppm: 4.8 };
-    if (now.look === "way" && call && team) {
-      const dx = Math.abs(call.x - team.x) + 50;
-      const dy = Math.abs(call.y - team.y) + 50;
-      return { x: (call.x + team.x) / 2, y: (call.y + team.y) / 2, ppm: Math.max(2.2, Math.min(5.2, 780 / dx, 540 / dy)) };
+    if (now.look === "way" && call && from) {
+      const xs = [call.x, from.x, ...way.map((p) => p.x)];
+      const ys = [call.y, from.y, ...way.map((p) => p.y)];
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, ppm: Math.max(2, Math.min(5, 1000 / (x1 - x0 + 70), 640 / (y1 - y0 + 70))) };
     }
     if (now.look === "way" && call) return { x: call.x, y: call.y, ppm: 3 };
     return whole;
-  }, [on, now, call, team, field, frame.x, frame.y, frame.w, frame.h]);
+  }, [on, now, call, team, from, way, field, frame.x, frame.y, frame.w, frame.h]);
 
   /** A point on the plan, as a point on the stage. */
   const project = (p: Point): Point => ({ x: now.centre.x + (p.x - cam.x) * cam.ppm, y: now.centre.y + (p.y - cam.y) * cam.ppm });
@@ -251,9 +268,9 @@ export default function Trailer() {
   const eta = route ? minutesText(route.minutes) : call?.minutes != null ? minutesText(call.minutes) : "";
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#06080c]" style={{ cursor: phase === "playing" ? "none" : "default" }}>
+    <div className="fixed inset-0 overflow-clip bg-[#06080c]" style={{ cursor: phase === "playing" ? "none" : "default" }}>
       <div
-        className="absolute left-1/2 top-1/2 overflow-hidden bg-[#0b0e14] text-white"
+        className="absolute left-1/2 top-1/2 overflow-clip bg-[#0b0e14] text-white"
         style={{ width: STAGE.w, height: STAGE.h, marginLeft: -STAGE.w / 2, marginTop: -STAGE.h / 2, transform: `scale(${scale})` }}
       >
         {/* The big map: the app's own drawing on the live state, under a camera */}
@@ -271,7 +288,7 @@ export default function Trailer() {
           }}
         >
           {site && live ? (
-            <SiteMap site={site} state={state} routes={route ? [route] : []} selectedCase={call && call.status !== "closed" ? call.id : null} dotsPer={40} theme="dark" className="h-full w-full" />
+            <SiteMap site={site} state={state} routes={route ? [route] : []} selectedCase={call && call.status !== "closed" ? call.id : null} dotsPer={40} poleReach={POLE_REACH} theme="dark" className="h-full w-full" />
           ) : null}
         </div>
 
@@ -282,10 +299,14 @@ export default function Trailer() {
         {on && now.name === "way" && team ? (
           <Mark at={now.centre} hex="#ff5a4d" delay={1300} title={team.name} lines={["Nearest free medic team", eta ? `${eta} to the person` : "On the way"]} side="right" />
         ) : null}
-        {on && now.name === "sylos" && call && team ? (
+        {on && now.name === "hook2" ? <Spot at={now.centre} /> : null}
+        {on && now.name === "sylos" && call && team && from ? (
           <>
+            {sylos.map((pole, i) => (
+              <Sylo key={pole.id} at={project(pole)} label={pole.label} hex={hex} delay={1800 + i * 330} lit={ahead.has(pole.id)} />
+            ))}
             <Tag at={project(call)} hex={hex} text="Caller" move={glide} />
-            <Tag at={project(team)} hex="#ff5a4d" text={team.name} move={glide} />
+            <Tag at={project(team)} hex="#ff5a4d" text={team.name} move="900ms linear" />
           </>
         ) : null}
         {on && now.name === "found" && call ? (
@@ -303,12 +324,13 @@ export default function Trailer() {
             ]} />
         ) : null}
         {on && now.name === "sylos" ? (
-          <Card key="sylos" title="Sylos" big={`${site?.poles?.length ?? ""}`} bigNote="light poles on this site" accent={hex}
+          <Card key="sylos" title="Sylos · light poles" big={`${sylos.length || ""}`} bigNote={`of ${site?.poles?.length ?? ""} are on this way`} accent={hex}
             lines={[
-              "Tall poles with a light on top, each with a number, all connected to Sylo.",
-              "The poles along the team's way light up, one after another, towards the person.",
-              "No map to read while running: follow the lights.",
-              "Hardware is the next step. Here the app shows the lights.",
+              "Tall poles with a light on top and a number, all connected to Sylo.",
+              "The ones on the team's way switch on, in the colour of the case.",
+              "The medic follows the lights. No map to read while running.",
+              "The crowd sees where help is coming from.",
+              "The poles are the next step. Today the app shows their lights.",
             ]} />
         ) : null}
 
@@ -316,8 +338,8 @@ export default function Trailer() {
         <Framed spot={spot("H")} w={1440} h={860} kind="laptop" label="Admin page">
           {live ? <iframe ref={refH} src="/hub" title="Admin page" className="h-full w-full border-0" /> : null}
         </Framed>
-        <Framed spot={spot("S")} w={1280} h={720} kind="wall" label="Stage screen · shown only on screens within 200 m of the person">
-          {live ? <iframe ref={refS} src={`/screen/${SCREEN_PLACE}`} title="Venue screen" className="h-full w-full border-0" /> : null}
+        <Framed spot={spot("S")} w={1280} h={720} kind="wall" label="Stage screen · only on screens near the person">
+          {live ? <iframe ref={refS} src={`/screen/${SCREEN_PLACE}?reach=300`} title="Venue screen" className="h-full w-full border-0" /> : null}
         </Framed>
         <Framed spot={spot("P")} w={390} h={844} kind="phone" label="Participant">
           {live ? <iframe ref={refP} src="/" title="Participant page" className="h-full w-full border-0" /> : null}
@@ -329,7 +351,7 @@ export default function Trailer() {
         {/* Words */}
         {on ? (
           !now.step ? (
-            <div key={scene} className="absolute inset-0 flex flex-col items-center justify-center px-40 text-center" style={{ animation: "sylo-in 600ms ease-out both" }}>
+            <div key={scene} className={`absolute inset-0 flex flex-col items-center px-40 text-center ${now.name === "hook2" ? "justify-start pt-[110px]" : "justify-center"}`} style={{ animation: "sylo-in 600ms ease-out both" }}>
               {now.title === "Sylo" ? (
                 <div className="flex items-center gap-7">
                   <span className="grid size-[120px] place-items-center rounded-[28px] bg-[#e23d14] text-[84px] font-extrabold leading-none">S</span>
@@ -373,8 +395,55 @@ export default function Trailer() {
       <style>{`
         @keyframes sylo-in { from { opacity: 0; transform: translateY(18px) } to { opacity: 1; transform: none } }
         @keyframes sylo-fade { from { opacity: 0 } to { opacity: 1 } }
+        @keyframes sylo-pop { from { opacity: 0; transform: scale(.4) } to { opacity: 1; transform: none } }
         @keyframes sylo-ring { from { transform: scale(.55); opacity: 1 } to { transform: scale(1.5); opacity: 0 } }
       `}</style>
+    </div>
+  );
+}
+
+/** The poles near a way, in order from its start to its end. */
+function along<T extends Point>(poles: T[], points: Point[]): T[] {
+  if (points.length < 2) return [];
+  const found: { pole: T; run: number }[] = [];
+  for (const pole of poles) {
+    let best = Infinity, at = 0, run = 0;
+    for (let i = 0; i + 1 < points.length; i++) {
+      const a = points[i], b = points[i + 1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const t = len === 0 ? 0 : Math.min(1, Math.max(0, ((pole.x - a.x) * (b.x - a.x) + (pole.y - a.y) * (b.y - a.y)) / (len * len)));
+      const d = Math.hypot(pole.x - (a.x + (b.x - a.x) * t), pole.y - (a.y + (b.y - a.y) * t));
+      if (d < best) { best = d; at = run + len * t; }
+      run += len;
+    }
+    if (best <= POLE_REACH) found.push({ pole, run: at });
+  }
+  return found.sort((p, q) => p.run - q.run).map((f) => f.pole);
+}
+
+/** The opening: the place in the crowd where someone needs help. */
+function Spot({ at }: { at: Point }) {
+  return (
+    <div className="absolute" style={{ left: at.x, top: at.y, animation: "sylo-fade 500ms ease 1500ms both" }}>
+      {[0, 0.7].map((d) => (
+        <div key={d} className="absolute rounded-full" style={{ left: -110, top: -110, width: 220, height: 220, border: "6px solid #fff", animation: `sylo-ring 1.4s ease-out ${d}s infinite` }} />
+      ))}
+      <div className="absolute rounded-full bg-white" style={{ left: -13, top: -13, width: 26, height: 26, boxShadow: "0 0 0 5px #0b0e14" }} />
+    </div>
+  );
+}
+
+/** One Sylo on the team's way: a ring around the pole and its number, switched on in turn. */
+function Sylo({ at, label, hex, delay, lit }: { at: Point; label: string; hex: string; delay: number; lit: boolean }) {
+  return (
+    <div className="absolute" style={{ left: at.x, top: at.y, opacity: lit ? 1 : 0.3, transition: "opacity 600ms ease" }}>
+      <div style={{ animation: `sylo-pop 450ms ease-out ${delay}ms both` }}>
+        <div className="absolute rounded-full" style={{ left: -30, top: -30, width: 60, height: 60, border: `5px solid ${hex}`, boxShadow: "0 0 0 3px #0b0e14, inset 0 0 0 3px #0b0e14" }} />
+        <div className="absolute rounded-full" style={{ left: -30, top: -30, width: 60, height: 60, border: `4px solid ${hex}`, animation: `sylo-ring 1.5s ease-out ${delay + 400}ms infinite` }} />
+        <div className="absolute -translate-x-1/2 rounded-md bg-[#0b0e14] px-2 text-[22px] font-extrabold leading-[30px]" style={{ top: 36, color: hex, border: `2px solid ${hex}` }}>
+          {label}
+        </div>
+      </div>
     </div>
   );
 }

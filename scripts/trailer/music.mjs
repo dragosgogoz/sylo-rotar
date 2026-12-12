@@ -35,7 +35,7 @@ for (let bar = 0; bar * BAR < END; bar++) {
   if (t >= 38.4) { clap(t + BEAT, 0.3); clap(t + 3 * BEAT, 0.3); }
 }
 // The moments of the film: the tap, the medic takes it, with the person, closed.
-ping(10.75, 76, 0.16); ping(21.15, 79, 0.14); ping(53.55, 84, 0.14);
+ping(10.15, 76, 0.16); ping(19.55, 79, 0.14); ping(53.55, 84, 0.14);
 // The end: one long C major chord.
 for (const [m, pan] of [[36, 0], [48, -0.4], [55, 0.4], [60, -0.5], [64, 0.5], [67, 0], [72, 0.2]]) { const f = hz(m); add(END, LEN - END, (t) => 0.075 * Math.min(1, t / 0.05) * Math.exp(-t * 0.45) * (Math.sin(TAU * f * t) + 0.4 * Math.sin(TAU * f * 1.004 * t) + 0.25 * Math.sin(TAU * 2 * f * t))); }
 kick(END, 0.7);

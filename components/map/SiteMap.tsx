@@ -25,7 +25,7 @@ const LIGHT_SPEED = 90;
 const LIGHT_ROUND = 2.4;
 
 /** The poles along a way: each with how far it is from the end of the way, so the light can run towards the person. */
-function polesAlong(poles: Pole[], points: Point[]): { pole: Pole; toEnd: number }[] {
+function polesAlong(poles: Pole[], points: Point[], reach = POLE_REACH): { pole: Pole; toEnd: number }[] {
   if (points.length < 2) return [];
   const after: number[] = new Array(points.length).fill(0); // metres from each point to the end
   for (let i = points.length - 2; i >= 0; i--) {
@@ -46,7 +46,7 @@ function polesAlong(poles: Pole[], points: Point[]): { pole: Pole; toEnd: number
         toEnd = after[i] - Math.sqrt(len2) * t;
       }
     }
-    if (best <= POLE_REACH) out.push({ pole, toEnd });
+    if (best <= reach) out.push({ pole, toEnd });
   }
   return out;
 }
@@ -218,6 +218,7 @@ export function SiteMap({
   theme = "light",
   compact = false,
   follow = false,
+  poleReach,
   className,
 }: {
   site: SiteWithGround;
@@ -240,6 +241,8 @@ export function SiteMap({
   compact?: boolean;
   /** For a responder on the way: the map stays under them like a navigation app, the way ahead pointing up. */
   follow?: boolean;
+  /** How close to a team's way a Sylo must stand to light up, in metres (default 25). */
+  poleReach?: number;
   className?: string;
 }) {
   const soft = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -446,7 +449,7 @@ export function SiteMap({
   for (const r of allRoutes) {
     const k = cases.find((one) => one.id === r.case);
     if (!k || k.status !== "assigned" || !k.blink) continue;
-    for (const { pole, toEnd } of polesAlong(site.poles ?? [], r.points)) {
+    for (const { pole, toEnd } of polesAlong(site.poles ?? [], r.points, poleReach)) {
       if (!lit.has(pole.id)) lit.set(pole.id, { hex: COLOUR_HEX[k.colour], toEnd });
     }
   }
