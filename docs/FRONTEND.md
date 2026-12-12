@@ -120,6 +120,16 @@ type Site = {
   height: number
   places: Place[]
   paths: Path[]
+  walkable?: Walkable      // the ground, square by square; the route is searched over it. Without it the route is a straight line
+}
+
+type Walkable = {
+  cell: number             // metres per square
+  cols: number
+  rows: number
+  key: { [char: string]: string }
+  grid: string[]           // `rows` strings of `cols` characters, grid[row][col]:
+                           // "#" blocked, "." public ground, "e" emergency lane, "s" staff only (teams may walk it)
 }
 
 type Place = {
@@ -240,13 +250,13 @@ type FanView = {
 type Route = {
   case: string
   team: string
-  stops: string[]                  // place ids from where the team is to the way in, in order
-  entry: string                    // the last stop: the side to go in from
+  stops: string[]                  // place ids the way passes through, from the team to the person, in order, no repeats
+  entry: string                    // the last place before the person's zone: the side to go in from
   zone: string                     // the place the person is in
-  metres_in: number                // straight line from the entry to the person
+  metres_in: number                // the length of the way inside the person's zone
   minutes: number
   points: { x: number; y: number }[] // the line to draw, from the team to the person
-  changed_because: string | null   // set for 10 seconds after the route changes
+  changed_because: string | null   // set for 10 seconds after the route changes; it changes only for a way at least 20% faster
 }
 
 type SimAction =
