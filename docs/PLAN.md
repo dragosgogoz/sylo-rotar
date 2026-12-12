@@ -4,6 +4,8 @@ Written Saturday 12 December 2026, in Alex's session. A proposal to change direc
 
 **Decided by Alex, 16:00: this is built in a new repository, from zero. No code is taken from the production office app.** This file is the only thing that moves across.
 
+**Decided by Alex, later the same day:** no site data is copied either. The site is new and sized for 150,000 people at the peak. Dragoș does the frontend and the festival schematic, Alex does the backend, then the two are joined. The working sheets are `docs/FRONTEND.md` and `docs/BACKEND.md`. Where they differ from this file (who owns the site file, the number of places and dots, the shapes and addresses), they are right and this file is the older text.
+
 ## In one sentence
 
 **A fan in trouble scans the code on their wristband and taps one button; the nearest medic or security team gets the case on their phone with the fastest way through the crowd, and the fan's phone blinks so the team can find them.**
@@ -189,7 +191,7 @@ One web app in a new repository. Next.js with TypeScript, because both of us and
 
 **What we lose by starting from zero, said plainly:** real phone calls and SMS, the 3D map, and the tested confirm-and-undo engine. Calls and SMS can come back after the draft if there is time. The rest is not needed for this story.
 
-**One question for Alex:** the invented site file (places and paths) is data, not code. Copying it saves about half an hour. If "nothing reused" includes it, we write a new one.
+**Answered by Alex:** the invented site file is not copied. Dragoș writes a new one for a bigger festival.
 
 ## Who builds what
 
