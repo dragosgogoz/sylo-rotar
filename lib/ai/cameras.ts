@@ -34,6 +34,13 @@ export const CAMERAS: Camera[] = [
     clip: "/cameras/nibiru-field.mp4",
     source: "Stock footage, not this festival",
   },
+  {
+    id: "cam-market",
+    name: "Camera 3 · Central Market",
+    places: ["market-central"],
+    clip: "/cameras/central-market.mp4",
+    source: "Stock footage, not this festival",
+  },
 ];
 
 /** How long a reading stands in for the simulated crowd. */
