@@ -25,16 +25,25 @@ export async function getSite(): Promise<Site> {
   return r.json();
 }
 
-/** `at` is for tests only: the caller's spot, in metres on the site plan. Without it the backend decides. */
-export const openCase = (kind: CaseKind, device: string, at?: { x: number; y: number }) =>
-  send<Case>("/api/cases", at ? { kind, device, x: at.x, y: at.y } : { kind, device });
+/**
+ * `at` is for tests only: the caller's spot, in metres on the site plan. Without it the backend decides.
+ * `more` carries the wristband's code and the caller's own short line, when there is one.
+ */
+export const openCase = (kind: CaseKind, device: string, at?: { x: number; y: number }, more?: { wristband?: string; note?: string }) =>
+  send<Case>("/api/cases", {
+    kind,
+    device,
+    ...(at ? { x: at.x, y: at.y } : {}),
+    ...(more?.wristband ? { wristband: more.wristband } : {}),
+    ...(more?.note ? { note: more.note } : {}),
+  });
 
 /** The crowd's test actions: start or end a set, pack a place, reset everything. */
 export const sim = (body: SimAction) => send<{ ok: true }>("/api/sim", body);
 
 export const assignCase = (id: string, team: string) => send<Case>(`/api/cases/${id}/assign`, { team });
 
-export const setStatus = (id: string, status: "with_person" | "closed", note?: string) =>
-  send<Case>(`/api/cases/${id}/status`, note ? { status, note } : { status });
+export const setStatus = (id: string, status: "with_person" | "closed", note?: string, falseAlarm?: boolean) =>
+  send<Case>(`/api/cases/${id}/status`, { status, ...(note ? { note } : {}), ...(falseAlarm ? { false_alarm: true } : {}) });
 
 export const setBlink = (id: string, on: boolean) => send<Case>(`/api/cases/${id}/blink`, { on });
