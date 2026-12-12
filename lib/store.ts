@@ -6,10 +6,11 @@ import path from "node:path";
 import { type Book, type TeamSeed, type Tools, checkTeams, newBook } from "./cases.ts";
 import { type Crowd, type SetRow, crowdLevels, dotIn, newCrowd, stepCrowd } from "./crowd.ts";
 import {
-  type Field, type Kept, fieldTo, groundOf, keepOrChange, minutesFrom, squareOf, straightMinutes, straightRoute, wayFrom,
+  type Field, type Kept, fieldTo, groundOf, keepOrChange, minutesAlong, minutesFrom, squareOf, straightMinutes, straightRoute, walkAlong, wayFrom,
+  describeWay,
 } from "./route.ts";
 import type { Case, Route, Team } from "./shapes.ts";
-import { loadSite, usingPlaceholder } from "./site.ts";
+import { centre, loadSite, usingPlaceholder } from "./site.ts";
 
 // Kept on globalThis so every address, and every reload in development, shares one Book and one Crowd.
 const shelf = globalThis as {
@@ -18,7 +19,7 @@ const shelf = globalThis as {
   __syloCrowdAt?: number;
   __syloWarned?: { [placeId: string]: string };
   __syloFields?: Map<number, { at: number; field: Field }>;
-  __syloRoutes?: Map<string, { at: number; kept: Kept }>;
+  __syloRoutes?: Map<string, Walk>;
 };
 
 /** The crowd takes one step a second. After a long pause it does not try to catch up on all of it. */
@@ -162,28 +163,90 @@ export function travel(team: Team, c: Case): number {
   return Number.isFinite(minutes) ? minutes : straightMinutes(team, c);
 }
 
-/** The way for a case's team, kept from one request to the next so it does not flap. */
-export function routeOf(team: Team, c: Case): Route {
-  const ground = groundOf(loadSite());
-  if (!ground) return straightRoute(team, c);
+/** A team on its way to a case: the way in use, when it was last searched, and when the team last moved. */
+type Walk = { searched: number; moved: number; kept: Kept };
+
+/**
+ * How many times faster than the route's minutes a team walks on the screens.
+ * The crowd's dots are sped up too, so a demo does not wait three real minutes
+ * for a team to arrive. At 1 the pin keeps the route's own time.
+ */
+const WALK_SPEED_UP = 4;
+/** After a long pause the teams do not try to catch up on all of it. */
+const MOST_WALK_MS = 20_000;
+
+/**
+ * Brings every team to where it is now: an assigned team walks along its way,
+ * a team with its person stands beside them, a free team is at its post.
+ * Called whenever a screen asks for the state or a route, so nothing runs
+ * while nobody is looking.
+ */
+export function moveTeams() {
+  const site = loadSite();
+  const ground = groundOf(site);
+  const b = book();
   const now = Date.now();
   const routes = (shelf.__syloRoutes ??= new Map());
   // Forget the ways of cases that no longer have a team on the way.
-  const b = book();
   for (const id of routes.keys()) {
     if (!b.cases.some((one) => one.id === id && one.status === "assigned")) routes.delete(id);
   }
-  const known = routes.get(c.id);
-  if (known && known.kept.route.team === team.id && now - known.at < ROUTE_EVERY_MS) {
-    const route = known.kept.route;
-    return now < known.kept.why_until ? route : { ...route, changed_because: null };
+
+  for (const team of b.teams) {
+    const c = team.case ? b.cases.find((one) => one.id === team.case) : undefined;
+    if (!c || team.status === "free") {
+      const post = site.places.find((p) => p.id === team.place);
+      if (post) Object.assign(team, centre(post));
+      continue;
+    }
+    if (c.status === "with_person") {
+      team.x = c.x;
+      team.y = c.y;
+      continue;
+    }
+    if (c.status !== "assigned" || !ground) continue;
+
+    const levels = crowdLevels(crowd());
+    let walk = routes.get(c.id);
+    if (!walk || walk.kept.route.team !== team.id) {
+      const best = wayFrom(ground, fieldTo(ground, levels, c), team);
+      if (!best) continue;
+      walk = { searched: now, moved: now, kept: keepOrChange(ground, levels, null, best, team, c, now) };
+      routes.set(c.id, walk);
+    }
+    const passed = Math.min(now - walk.moved, MOST_WALK_MS);
+    if (passed > 0) {
+      const minutes = (passed / 60_000) * WALK_SPEED_UP;
+      const step = walkAlong(ground, levels, walk.kept.squares, team, minutes, c);
+      team.x = Math.round(step.at.x * 10) / 10;
+      team.y = Math.round(step.at.y * 10) / 10;
+      walk.kept.squares = step.squares;
+      walk.moved = now;
+    }
   }
+}
+
+/** The way for a case's team from where the team is now, kept from one request to the next so it does not flap. */
+export function routeOf(team: Team, c: Case): Route {
+  const ground = groundOf(loadSite());
+  if (!ground) return straightRoute(team, c);
+  moveTeams();
+  const walk = (shelf.__syloRoutes ??= new Map()).get(c.id);
+  if (!walk) return straightRoute(team, c);
+  const now = Date.now();
   const levels = crowdLevels(crowd());
-  const best = wayFrom(ground, fieldTo(ground, levels, c), team);
-  if (!best) return straightRoute(team, c);
-  const kept = keepOrChange(ground, levels, known ? known.kept : null, best, team, c, now);
-  routes.set(c.id, { at: now, kept });
-  return kept.route;
+  if (now - walk.searched >= ROUTE_EVERY_MS) {
+    let best = wayFrom(ground, fieldTo(ground, levels, c), team);
+    // Past the middle of a step the team stands on the next square; both ways must start from the same one.
+    const [behind, next] = walk.kept.squares;
+    if (best && best[0] === next) best = best[1] === behind ? best.slice(1) : [behind, ...best];
+    if (best) walk.kept = keepOrChange(ground, levels, walk.kept, best, team, c, now);
+    walk.searched = now;
+  }
+  // The search is every five seconds; the line and the minutes follow the team every time.
+  const route = describeWay(ground, walk.kept.squares, minutesAlong(ground, levels, walk.kept.squares), team, c);
+  route.changed_because = now < walk.kept.why_until ? walk.kept.route.changed_because : null;
+  return route;
 }
 
 export function tools(): Tools {

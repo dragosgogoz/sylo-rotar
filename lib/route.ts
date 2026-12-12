@@ -260,6 +260,53 @@ export function minutesAlong(ground: Ground, levels: Levels, squares: number[]):
   return total;
 }
 
+/**
+ * A team walks along its way for some minutes. It walks from the middle of one
+ * square to the middle of the next, the first half of the step at the first
+ * square's speed and the second half at the second's, as the search counts it.
+ * The answer is where it stands then and the squares still ahead, starting
+ * with the one whose middle it last passed. From the last square it walks to
+ * the person.
+ */
+export function walkAlong(
+  ground: Ground,
+  levels: Levels,
+  squares: number[],
+  from: Point,
+  minutes: number,
+  person: Point,
+): { at: Point; squares: number[]; arrived: boolean } {
+  const speed = speeds(ground, levels);
+  const ahead = [...squares];
+  let at = { x: from.x, y: from.y };
+  let left = minutes;
+  while (left > 1e-12 && ahead.length > 0) {
+    const last = ahead.length === 1;
+    const target = last ? person : centreOf(ground, ahead[1]);
+    const gap = Math.hypot(target.x - at.x, target.y - at.y);
+    const half = last ? 0 : stepMetres(ground, ahead[0], ahead[1]) / 2;
+    // Still on the first square's half of the step, or already on the second's.
+    const firstHalf = last || gap > half + 1e-9;
+    const pace = speed[firstHalf ? ahead[0] : ahead[1]];
+    const stretch = firstHalf ? gap - half : gap;
+    const reach = pace * left;
+    if (reach < stretch) {
+      at = { x: at.x + ((target.x - at.x) * reach) / gap, y: at.y + ((target.y - at.y) * reach) / gap };
+      break;
+    }
+    left -= stretch / pace;
+    if (firstHalf && !last) {
+      const share = gap > 0 ? stretch / gap : 0;
+      at = { x: at.x + (target.x - at.x) * share, y: at.y + (target.y - at.y) * share };
+      continue;
+    }
+    at = { x: target.x, y: target.y };
+    if (last) return { at, squares: ahead, arrived: true };
+    ahead.shift();
+  }
+  return { at, squares: ahead, arrived: false };
+}
+
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
