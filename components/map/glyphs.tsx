@@ -14,6 +14,7 @@ export type GlyphName =
   | "hub"
   | "crowd"
   | "camera"
+  | "screen"
   | "alert";
 
 const PATHS: { [G in GlyphName]: { d: string; dots?: [number, number, number][] } } = {
@@ -31,6 +32,7 @@ const PATHS: { [G in GlyphName]: { d: string; dots?: [number, number, number][] 
   hub: { d: "M7.200 7.200a6.800 6.800 0 0 0 0 9.600M16.800 7.200a6.800 6.800 0 0 1 0 9.600M12 14.300v6.200", dots: [[12, 12, 2.100]] },
   crowd: { d: "M3.800 19.500c0-3 2.200-4.800 5-4.800s5 1.800 5 4.800M15.200 14.900c2.800-.300 5 1.500 5 4.600", dots: [[8.800, 8.700, 2.900], [16.400, 9.600, 2.300]] },
   camera: { d: "M4 8.500h10.500v7H4zM14.500 10.800l5.500-2.600v7.600l-5.500-2.600M8 15.500v4.500" },
+  screen: { d: "M4 6h16v10H4zM9 20h6M12 16v4" },
   alert: { d: "M12 4.200l8.600 15H3.400zM12 10v4.300", dots: [[12, 16.800, 0.700]] },
 };
 

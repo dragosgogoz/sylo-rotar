@@ -10,7 +10,7 @@ import { Logo } from "@/components/brand/logo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { Cctv, ChevronDown, Layers, MapPinPlus, QrCode, RotateCcw, SlidersHorizontal, TriangleAlert, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Cctv, ChevronDown, Layers, MapPinPlus, MonitorPlay, Play, QrCode, RotateCcw, SlidersHorizontal, Square, TriangleAlert, UsersRound, X, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import type { Case, CaseKind, Route, State, Team, TeamKind } from "@/lib/shapes";
 import { Toaster } from "@/components/ui/sonner";
@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { usePoll } from "@/components/usePoll";
-import { assignCase, getSite, openCase, setStatus, sim } from "@/components/api";
+import { assignCase, demo, getSite, openCase, setStatus, sim } from "@/components/api";
 import { placeAt } from "@/components/steps";
 import { CameraTiles, CameraWatcher, LEVEL_NAME } from "@/components/hub/Cameras";
 import { ago, COLOUR_HEX, KIND, minutesText, STATUS, TEAM, URGENCY } from "@/components/labels";
@@ -51,7 +51,7 @@ export default function Hub() {
   const [allTeams, setAllTeams] = useState(false);
   const [legend, setLegend] = useState(false);
   const [closedOpen, setClosedOpen] = useState(false);
-  const [hide, setHide] = useState({ dots: false, heat: false, poles: false, staff: false, cameras: false });
+  const [hide, setHide] = useState({ dots: false, heat: false, poles: false, staff: false, cameras: false, screens: false });
   // The AI reads the cameras only once someone has opened them, and until it is switched off.
   const [watching, setWatching] = useState(false);
 
@@ -142,6 +142,21 @@ export default function Hub() {
       setDock(null); // the tools step aside, so the new call and its pin have the screen
     } else toast.error(answer.error);
   }
+
+  // The fixed story: the server plays it; this screen shows its line and can stop it.
+  const story = state?.demo ?? null;
+  async function playDemo(action: "start" | "stop") {
+    const answer = await demo(action);
+    if (!answer.ok) return toast.error(answer.error);
+    if (action === "start") {
+      setPicked(null);
+      setPickedTeam(null);
+      setTestKind(null);
+      setPacking(false);
+      setDock(null); // the tools step aside: the story has the screen
+    }
+  }
+  const litScreens = useMemo(() => (state?.screens ?? []).filter((one) => one.tone !== "none"), [state]);
 
   function packAt(p: { x: number; y: number }) {
     if (!site) return;
@@ -356,7 +371,7 @@ export default function Hub() {
   const cameraClips = useMemo(() => cameraKey.split(",").filter(Boolean).map((one) => { const [id, clip] = one.split(":"); return { id, clip }; }), [cameraKey]);
   const cameraPlaces = useMemo(() => cameras.filter((c) => c.reading?.in_use).flatMap((c) => c.places), [cameras]);
   const cameraMarks = useMemo(() => cameras.map((c) => ({ id: c.id, name: c.name, places: c.places, level: c.reading?.in_use ? c.reading.level : null, busy: c.busy })), [cameras]);
-  const camerasOnly = hide.dots && hide.heat && hide.poles && hide.staff && !hide.cameras;
+  const camerasOnly = hide.dots && hide.heat && hide.poles && hide.staff && hide.screens && !hide.cameras;
   // A reading that changes a camera's level is said once, so it is noticed with the panel closed.
   const lastLevels = useRef<{ [id: string]: number }>({});
   useEffect(() => {
@@ -409,6 +424,19 @@ export default function Hub() {
           <span key={headline.text} className="sylo-swap truncate text-sm font-medium">{headline.text}</span>
         </div>
       </div>
+
+      {/* The demo's story: its line, large enough for a projector, and the way out. */}
+      {story ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[92px] z-20 flex justify-center px-4">
+          <div className={`pointer-events-auto flex max-w-[min(72vw,980px)] items-center gap-4 rounded-2xl py-3 pl-5 pr-3 ${GLASS}`} style={{ borderColor: "rgba(226,61,20,0.55)" }}>
+            <span className="shrink-0 text-[11px] font-medium uppercase tracking-[0.12em] text-[#ff7a52]">Demo · {story.number}/{story.of}</span>
+            <span key={story.label} className="sylo-swap text-[22px] font-medium leading-snug tracking-tight">{story.label}</span>
+            <button onClick={() => playDemo("stop")} className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.06] px-2.5 py-1.5 text-[13px] text-[#e8ebf2] hover:bg-white/10">
+              <Square className="size-3" /> Stop
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Calls: a stack that is only there when there are calls */}
       {hasStack ? (
@@ -543,7 +571,7 @@ export default function Hub() {
 
                   {dock === "warnings" ? (
                     <div className="space-y-2">
-                      {alerts === 0 ? <p className="py-1 text-sm text-[#aab3c5]">No zone is packed and nobody has reported a tight spot.</p> : null}
+                      {alerts === 0 && litScreens.length === 0 ? <p className="py-1 text-sm text-[#aab3c5]">No zone is packed and nobody has reported a tight spot.</p> : null}
                       {warnings.map((w) => (
                         <div key={w.place} className="flex items-start gap-2.5 rounded-xl border border-[#ff5a4d]/30 bg-[#ff5a4d]/10 px-3 py-2 text-sm">
                           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[#ff8f8f]" />
@@ -556,6 +584,14 @@ export default function Hub() {
                           </div>
                         </div>
                       ))}
+                      {litScreens.length > 0 ? (
+                        <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-sm">
+                          <div className="flex items-center gap-2"><MonitorPlay className="size-4 shrink-0 text-[#ffb020]" /> {litScreens.length} public screen{litScreens.length === 1 ? " is" : "s are"} showing a message</div>
+                          {[...new Set(litScreens.map((one) => one.message))].map((message) => (
+                            <div key={message} className="mt-1 text-[12px] font-medium tracking-[0.04em] text-[#aab3c5]">{message}</div>
+                          ))}
+                        </div>
+                      ) : null}
                       {tight.length > 0 ? <div className={`${LABEL} pt-2`}>&quot;Too tight&quot; reports, by zone</div> : null}
                       {tight.map((g) => (
                         <div key={g.place} className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
@@ -590,14 +626,14 @@ export default function Hub() {
 
                   {dock === "layers" ? (
                     <div className="space-y-1">
-                      {([["dots", "People (zoomed in)"], ["heat", "Crowd heat and counts"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"], ["cameras", "Cameras and what they see"]] as const).map(([key, label]) => (
+                      {([["dots", "People (zoomed in)"], ["heat", "Crowd heat and counts"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"], ["cameras", "Cameras and what they see"], ["screens", "Public screens"]] as const).map(([key, label]) => (
                         <label key={key} className="flex cursor-pointer items-center justify-between gap-6 rounded-lg px-1 py-2 text-sm hover:bg-white/5">
                           {label}
                           <Switch checked={!hide[key]} onCheckedChange={(on) => setHide({ ...hide, [key]: !on })} className="data-checked:bg-[#e23d14] data-unchecked:bg-white/15 [&>span]:!bg-white" />
                         </label>
                       ))}
                       <button className="mt-2 w-full rounded-lg border border-white/10 px-3 py-2 text-left text-sm text-[#e8ebf2] hover:bg-white/5"
-                        onClick={() => setHide(camerasOnly ? { dots: false, heat: false, poles: false, staff: false, cameras: false } : { dots: true, heat: true, poles: true, staff: true, cameras: false })}>
+                        onClick={() => setHide(camerasOnly ? { dots: false, heat: false, poles: false, staff: false, cameras: false, screens: false } : { dots: true, heat: true, poles: true, staff: true, cameras: false, screens: true })}>
                         {camerasOnly ? "Show everything again" : "Show only the cameras"}
                       </button>
                     </div>
@@ -607,6 +643,17 @@ export default function Hub() {
 
                   {dock === "sim" ? (
                     <div className="space-y-4 text-sm">
+                      <div className="flex items-center gap-3 rounded-xl border border-[#e23d14]/40 bg-[#e23d14]/10 px-3 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium">Run the demo</div>
+                          <div className="text-[13px] text-[#aab3c5]">Plays the whole story by itself, in about three minutes. It starts with a reset.</div>
+                        </div>
+                        {story ? (
+                          <Button size="sm" variant="outline" className={QUIET} onClick={() => playDemo("stop")}><Square /> Stop</Button>
+                        ) : (
+                          <Button size="sm" className="bg-[#e23d14] text-white hover:bg-[#f04a1f]" onClick={() => playDemo("start")}><Play /> Run demo</Button>
+                        )}
+                      </div>
                       <div>
                         <div className={LABEL}>Stage programme</div>
                         <div className="flex items-center gap-2">

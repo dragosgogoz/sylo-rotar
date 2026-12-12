@@ -1,5 +1,6 @@
 import { Refusal, setCallerZone } from "@/lib/cases";
 import { setEnds, setStarts, surge } from "@/lib/crowd";
+import { stopDemo } from "@/lib/demo-live";
 import { answer, readBody } from "@/lib/http";
 import { loadSite } from "@/lib/site";
 import { book, crowd, reset, save, tools } from "@/lib/store";
@@ -30,7 +31,10 @@ export async function POST(request: Request) {
     if (action === "set_starts") setStarts(crowd(), placeId, Math.random);
     if (action === "set_ends") setEnds(crowd(), placeId, Math.random);
     if (action === "surge") surge(crowd(), placeId, Math.random);
-    if (action === "reset") reset();
+    if (action === "reset") {
+      stopDemo(); // a reset by hand ends the story too
+      reset();
+    }
     if (action === "caller_zone") {
       setCallerZone(book(), loadSite(), placeId, tools());
       save();

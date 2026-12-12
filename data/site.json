@@ -485,5 +485,21 @@
     {"id": "pole-t2", "label": "T2", "x": 1075.0, "y": 925.0},
     {"id": "pole-t3", "label": "T3", "x": 1015.0, "y": 955.0},
     {"id": "pole-t4", "label": "T4", "x": 1065.0, "y": 995.0}
+  ],
+  "screens": [
+    {"id": "scr-entrance-nw", "label": "Entrance North West", "x": 105, "y": 95},
+    {"id": "scr-main-front-west", "label": "Main Field Front West", "x": 65, "y": 685},
+    {"id": "scr-roundabout-north", "label": "North Roundabout", "x": 235, "y": 415},
+    {"id": "scr-main-west", "label": "Main Field West Lane", "x": 215, "y": 535},
+    {"id": "scr-main-back", "label": "Main Field Back", "x": 345, "y": 465},
+    {"id": "scr-main-east", "label": "Main Field East Lane", "x": 455, "y": 595},
+    {"id": "scr-central", "label": "Central Roundabout", "x": 515, "y": 455},
+    {"id": "scr-main-front-east", "label": "Main Field Front East", "x": 425, "y": 685},
+    {"id": "scr-park", "label": "Park Roundabout", "x": 595, "y": 595},
+    {"id": "scr-nibiru", "label": "NIBIRU Forecourt", "x": 585, "y": 665},
+    {"id": "scr-east-plaza", "label": "East Plaza", "x": 775, "y": 535},
+    {"id": "scr-essence", "label": "Essence Field", "x": 845, "y": 415},
+    {"id": "scr-se-plaza", "label": "South East Plaza", "x": 925, "y": 875},
+    {"id": "scr-entrance-se", "label": "Entrance South East", "x": 1005, "y": 945}
   ]
 }
