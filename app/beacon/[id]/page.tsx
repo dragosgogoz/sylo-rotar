@@ -40,7 +40,8 @@ export default function FriendBeacon() {
       </Quiet>
     );
   }
-  if (view.status === "with_person" || view.status === "closed") return <Quiet title="Thank you, the team has arrived.">You can close this page.</Quiet>;
+  if (view.status === "with_person") return <Quiet title="Thank you, the team has arrived.">You can close this page.</Quiet>;
+  if (view.status === "closed") return <Quiet title="Thank you. This call is closed.">You can close this page.</Quiet>;
   if (view.status === "open") return <Quiet title="Waiting for a team.">Keep this page open. Your screen will start signalling when a team is on its way.</Quiet>;
   if (!on) return <Quiet title="The beacon is off for this call.">Keep this page open in case your friend turns it on.</Quiet>;
 

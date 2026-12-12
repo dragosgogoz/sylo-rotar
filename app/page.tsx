@@ -301,7 +301,7 @@ function Status({ view, offline, onForget }: { view: FanView; offline: string | 
 
         {!beaconOn ? (
           <div className="mt-5 flex items-center gap-4 rounded-2xl bg-[#141a26] px-4 py-3 ring-1 ring-[#2f3850]">
-            <span className="font-mono text-5xl font-black leading-none tabular-nums" style={{ color: hex }}>{c.code}</span>
+            <span className="shrink-0 whitespace-nowrap font-mono text-5xl font-black leading-none tabular-nums" style={{ color: hex }}>{c.code}</span>
             <span className="text-sm leading-snug text-[#aab3c5]">Your match code. The team will ask for it, so they know it is you.</span>
           </div>
         ) : null}
@@ -382,11 +382,14 @@ function Progress({ c }: { c: Case }) {
     { done: sent, words: "Call sent" },
     { done: sent, words: "The control room has it" },
     { done: assigned, words: team ? `A ${team} team is assigned` : "A team is assigned", now: !assigned },
-    { done: here, words: "The team is with you", now: assigned && !here },
+    { done: here, words: assigned && !here ? "The team is on its way to you" : "The team is with you", now: assigned && !here },
   ];
+  // A report with no kind of team ("too tight", "something else") may be handled from the
+  // control room alone, so it does not promise a team until one is really assigned.
+  const shown = c.team_kind || assigned ? steps : steps.slice(0, 2);
   return (
     <ol className="mt-5 space-y-2">
-      {steps.map((step) => (
+      {shown.map((step) => (
         <li key={step.words} className={`flex items-center gap-3 ${step.done ? "text-white" : step.now ? "text-[#d5dbe8]" : "text-[#6b7690]"}`}>
           <span className={`grid size-6 shrink-0 place-items-center rounded-full ${step.done ? "bg-[#16c253] text-black" : "ring-1 ring-current"}`}>
             {step.done ? <Check className="size-4" aria-hidden /> : step.now ? <span className="size-2 animate-pulse rounded-full bg-current" /> : null}

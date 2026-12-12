@@ -1,13 +1,15 @@
 import type { MetadataRoute } from "next";
 
 // The web app manifest: what the phone needs to keep Sylo on the Home Screen
-// and open it without the browser's bars. It opens the help page.
+// and open it without the browser's bars.
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Sylo Help",
     short_name: "Sylo",
     description: "The help line for a festival crowd",
-    start_url: "/",
+    // No start_url on purpose: the phone then keeps the address the page was added from,
+    // which carries the wristband's code (/?w=...). An installed page on an iPhone has its
+    // own storage, so the code would otherwise be lost.
     scope: "/",
     display: "standalone",
     orientation: "portrait",

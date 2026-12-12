@@ -94,7 +94,7 @@ export function BeaconSign({ colour, code, frame, className = "" }: { colour: Co
       <div className="min-h-[2.4em] text-[clamp(2.2rem,11vw,3.6rem)] font-black uppercase leading-[1.05] tracking-tight">
         {frame.words ?? ""}
       </div>
-      <div className="mt-3 font-mono text-[clamp(4rem,24vw,7.5rem)] font-black leading-none tabular-nums">{code}</div>
+      <div className="mt-3 whitespace-nowrap font-mono text-[clamp(3.5rem,22vw,7.5rem)] font-black leading-none tabular-nums">{code}</div>
       <div className="mt-2 text-sm font-semibold uppercase tracking-[0.2em] opacity-80">Match code</div>
     </div>
   );
