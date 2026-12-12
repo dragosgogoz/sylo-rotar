@@ -13,7 +13,7 @@ For Dragoș and the Cretzu session. Written 12 December 2026 in the Rotar sessio
 | Team page | `app/team/[id]/` | The case, the route, two buttons |
 | The agent | `lib/ai/` | After the draft |
 
-Not yours: `app/api/`, `lib/` outside `lib/ai/`, `app/control/` (the bare control page for the simulated crowd, which the backend writes), `data/` other than `site.json`, and the tests.
+Not yours: `app/api/`, `lib/` outside `lib/ai/`, `app/control/` (the bare control page for the simulated crowd, which the backend writes; it has a rough drawing of the site, dots and levels that you can check your map against), `data/` other than `site.json`, and the tests.
 
 ## The order of work
 
@@ -34,6 +34,8 @@ The backend turns your file into a network and walks teams across it, so the dra
 - **Draw the service roads.** A fenced road behind the stages and round the edge, joined to the gates, the backstage areas and the posts. The demo's best moment is the route leaving a packed arena for a longer service road, so there must be one that goes round the main arena.
 - **Join the posts to both networks.** A medical or security post should have a service path behind it and a public or emergency path in front.
 - **Draw junctions at their real size.** A crossing where four paths meet is a plaza, not a dot. Keep every place the public walks through at least 30 × 30 m, or one crowd dot standing on it will read as "packed".
+- **Join each stage to the arena zones right in front of it** with a path (a `service` one, for the pit). That is how the backend knows which zones belong to which stage and which are the front. Without it, the backend takes the arena nearest the stage as the front.
+- **Have at least one `entrance`** on a public or emergency path. When a set needs more people than are on the site, the simulated crowd walks in from there.
 - **Spread the posts.** A team walks about 80 m a minute on open ground. On a site about 1,200 m wide, one medical point in the middle means ten minutes to the edge. As a start: at least six `medical` and six `security` places, some of them at the sides of the arenas, and one `hub`.
 
 Sizes to start from (our own round numbers, not measured anywhere):

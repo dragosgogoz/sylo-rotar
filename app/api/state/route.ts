@@ -1,30 +1,25 @@
 import { refreshSuggestions, visibleCases } from "@/lib/cases";
-import { exampleDots, exampleLevels } from "@/lib/examples";
-import type { Level, State } from "@/lib/shapes";
-import { loadSite, usingPlaceholder } from "@/lib/site";
-import { book, tools } from "@/lib/store";
+import { crowdLevels, visibleDots } from "@/lib/crowd";
+import type { State } from "@/lib/shapes";
+import { book, crowd, tools, warned } from "@/lib/store";
+import { warningsNow } from "@/lib/warnings";
 
-// GET /api/state: cases, teams, the crowd and the level of each place.
-// Cases and teams are real. The crowd comes in step 4: until then the
-// placeholder site shows a fixed example crowd, and a real site shows none.
+// GET /api/state: cases, teams, the simulated crowd and the level of each place.
 export async function GET() {
-  const site = loadSite();
   const b = book();
+  const c = crowd();
   const t = tools();
   refreshSuggestions(b, t);
-
-  const level: { [placeId: string]: Level } = {};
-  for (const place of site.places) level[place.id] = 1;
-  const example = usingPlaceholder();
+  const level = crowdLevels(c);
 
   const state: State = {
     now: t.now().toISOString(),
     cases: visibleCases(b, t),
     teams: b.teams,
-    dots: example ? exampleDots() : [],
-    people_per_dot: 100,
-    level: example ? { ...level, ...exampleLevels() } : level,
-    warnings: [],
+    dots: visibleDots(c),
+    people_per_dot: c.people_per_dot,
+    level,
+    warnings: warningsNow(b, level, warned(), t.now()),
   };
   return Response.json(state);
 }

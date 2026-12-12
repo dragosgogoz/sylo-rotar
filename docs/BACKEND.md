@@ -113,13 +113,17 @@ In the demo nobody walks. After the draft, if there is time: the server moves an
 
 ### The simulated crowd
 
+As built in `lib/crowd.ts`. It is a picture of a crowd for the demo, not a model of real crowd movement: dots do not slow down or push each other.
+
 - Each dot has a target place and walks toward it along `public` and `emergency` paths, never `service`, with some randomness. Inside an arena it spreads out, denser toward the stage.
-- `set_starts`: a share of all dots, sized by that set's expected crowd, take that stage's arena zones as their target, most of them the front zones.
-- `set_ends`: those dots spread to food, toilets and the other stages.
-- `surge`: dots near the named place move into it.
+- A quarter of the dots are on the site at the start. The rest wait outside and are not shown or counted; they walk in through an `entrance` when a set needs them.
+- A dot crosses the whole site in about 60 steps, far faster than a person, so an arena fills in under a minute.
+- `set_starts`: takes the stage's next set from the schedule. Dots for its expected crowd head for that stage's arena zones, ring by ring from the stage outward: the zones joined to the stage fill to 5 people per m², the next ring to 3, then 1.5. People already on the site go first, then arrivals.
+- `set_ends`: half of that crowd spreads over the site, half walks to an entrance and leaves.
+- `surge`: the dots nearest the named place press into it until it is packed, and stay about 90 steps.
 - `caller_zone`: remember the place; a case that arrives with no location is put on a dot there.
 - `reset`: the starting crowd, no cases, every team free at its post.
-- One step a second, on the server, so every screen sees the same crowd.
+- One step a second, on the server, so every screen sees the same crowd. The crowd is stepped when `GET /api/state` is asked for, by the seconds since the last time (20 steps at most), so it stands still while no screen is open.
 
 ### The state file
 
