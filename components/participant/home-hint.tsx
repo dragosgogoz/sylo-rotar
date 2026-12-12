@@ -12,24 +12,26 @@ const DISMISSED_KEY = "sylo.homehint";
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
 
-export function HomeScreenHint() {
-  const [show, setShow] = useState(false);
+/** What the phone allows: already installed, an iPhone (manual steps), or Android's own install prompt. */
+export function useInstall() {
+  const [standalone, setStandalone] = useState(false);
   const [apple, setApple] = useState(false);
   const [install, setInstall] = useState<InstallEvent | null>(null);
+  const [installed, setInstalled] = useState(false);
 
   useEffect(() => {
-    const standalone =
-      window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
     // Known only in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setApple(isApplePhone());
-    setShow(!standalone && localStorage.getItem(DISMISSED_KEY) !== "1");
+    setStandalone(
+      window.matchMedia?.("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true,
+    );
     // Android Chrome offers its own install prompt; keep it for our button.
     const offer = (e: Event) => {
       e.preventDefault();
       setInstall(e as InstallEvent);
     };
-    const done = () => setShow(false);
+    const done = () => setInstalled(true);
     window.addEventListener("beforeinstallprompt", offer);
     window.addEventListener("appinstalled", done);
     return () => {
@@ -38,11 +40,26 @@ export function HomeScreenHint() {
     };
   }, []);
 
+  return { standalone, apple, install, installed };
+}
+
+export function HomeScreenHint() {
+  const [dismissed, setDismissed] = useState(true);
+  const { standalone, apple, install, installed } = useInstall();
+
+  useEffect(() => {
+    // Known only in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDismissed(localStorage.getItem(DISMISSED_KEY) === "1");
+  }, []);
+
+  const show = !dismissed && !standalone && !installed;
+
   if (!show) return null;
 
   function dismiss() {
     localStorage.setItem(DISMISSED_KEY, "1");
-    setShow(false);
+    setDismissed(true);
   }
 
   return (
