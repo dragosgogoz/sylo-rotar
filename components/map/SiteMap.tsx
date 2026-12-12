@@ -144,7 +144,12 @@ export function SiteMap({
   }, [state]);
 
   const u = Math.max(box.w, box.h) / 100; // one hundredth of the drawing: sizes follow the site, not the screen
-  const cases = (state?.cases ?? []).filter((k) => k.status !== "closed");
+  // "Too tight" reports are drawn as one count per place, not as a pin each.
+  const cases = (state?.cases ?? []).filter((k) => k.status !== "closed" && k.kind !== "tight");
+  const tight = new Map<string, number>();
+  for (const k of state?.cases ?? []) {
+    if (k.kind === "tight" && k.status !== "closed") tight.set(k.place, (tight.get(k.place) ?? 0) + 1);
+  }
   const routeCase: Case | undefined = route ? cases.find((k) => k.id === route.case) : undefined;
   const routeHex = routeCase ? COLOUR_HEX[routeCase.colour] : "#e23d14";
 
@@ -268,6 +273,23 @@ export function SiteMap({
         return (
           <g key={w.place} pointerEvents="none">
             <circle cx={m.x} cy={m.y} r={r} fill="none" stroke="#e02424" strokeWidth={u * 0.3} strokeDasharray={`${u} ${u * 0.6}`} />
+          </g>
+        );
+      })}
+
+      {/* "Too tight" reports: one count per place */}
+      {[...tight.entries()].map(([place, count]) => {
+        const p = byId.get(place);
+        if (!p) return null;
+        const m = centre(p);
+        const r = u * 1.2;
+        return (
+          <g key={place} pointerEvents="none">
+            <title>{`${count} "too tight" report${count === 1 ? "" : "s"} from ${p.name}`}</title>
+            <circle cx={m.x} cy={m.y} r={r} fill={count >= 3 ? "#b91c1c" : "#fff"} stroke={count >= 3 ? "#fff" : "#b91c1c"} strokeWidth={u * 0.22} />
+            <text x={m.x} y={m.y} fill={count >= 3 ? "#fff" : "#b91c1c"} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" dominantBaseline="central">
+              {count > 99 ? "99+" : count}
+            </text>
           </g>
         );
       })}

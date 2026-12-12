@@ -37,11 +37,23 @@ export default function Hub() {
   const live = useMemo(
     () =>
       (state?.cases ?? [])
-        .filter((c) => c.status !== "closed")
+        .filter((c) => c.status !== "closed" && c.kind !== "tight")
         .sort((a, b) => a.urgency - b.urgency || a.opened_at.localeCompare(b.opened_at)),
     [state],
   );
-  const closed = (state?.cases ?? []).filter((c) => c.status === "closed");
+  // "Too tight" reports are not calls for a team. A hundred taps from one zone
+  // are one line with a count, so they can never bury a real call.
+  const tight = useMemo(() => {
+    const byPlace = new Map<string, Case[]>();
+    for (const c of state?.cases ?? []) {
+      if (c.kind !== "tight" || c.status === "closed") continue;
+      byPlace.set(c.place, [...(byPlace.get(c.place) ?? []), c]);
+    }
+    return [...byPlace.entries()]
+      .map(([place, reports]) => ({ place, reports, first: reports.map((r) => r.opened_at).sort()[0] }))
+      .sort((a, b) => b.reports.length - a.reports.length);
+  }, [state]);
+  const closed = (state?.cases ?? []).filter((c) => c.status === "closed" && c.kind !== "tight");
   const pickedCase = live.find((c) => c.id === picked) ?? null;
   const routed = pickedCase && pickedCase.team ? pickedCase.id : null;
   const { data: route } = usePoll<Route>(routed ? `/api/cases/${routed}/route` : null);
@@ -53,6 +65,13 @@ export default function Hub() {
     const answer = await assignCase(c.id, team);
     if (answer.ok) toast.success(`${teamName(team)} sent to ${placeName(c.place)}`);
     else toast.error(answer.error);
+  }
+
+  async function closeReports(place: string, reports: Case[]) {
+    const answers = await Promise.all(reports.map((r) => setStatus(r.id, "closed")));
+    const failed = answers.find((a) => !a.ok);
+    if (failed && !failed.ok) toast.error(failed.error);
+    else toast.success(`${reports.length} report${reports.length === 1 ? "" : "s"} from ${placeName(place)} cleared`);
   }
 
   async function close(c: Case) {
@@ -96,7 +115,7 @@ export default function Hub() {
             Calls · {live.length}
           </h2>
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-            {live.length === 0 ? (
+            {live.length === 0 && tight.length === 0 ? (
               <p className="rounded-lg border border-dashed border-[#dde2ea] px-4 py-6 text-sm text-[#4d5b6e]">No open calls.</p>
             ) : null}
             {live.map((c) => (
@@ -112,6 +131,27 @@ export default function Hub() {
                 onClose={() => close(c)}
               />
             ))}
+            {tight.length > 0 ? (
+              <div className="pt-2">
+                <div className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">&quot;Too tight&quot; reports, by zone</div>
+                <div className="space-y-1.5">
+                  {tight.map((g) => (
+                    <div key={g.place} className="flex items-center gap-2.5 rounded-lg border border-[#dde2ea] bg-white px-3 py-2">
+                      <span className={`grid h-8 min-w-8 place-items-center rounded-full px-1.5 text-sm font-bold tabular-nums ${g.reports.length >= 3 ? "bg-[#b91c1c] text-white" : "bg-[#edf0f4] text-[#171b26]"}`}>
+                        {g.reports.length}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium">{placeName(g.place)}</div>
+                        <div className="text-xs text-[#4d5b6e]">
+                          Crowd level {state?.level[g.place] ?? 1} · first {ago(g.first, state!.now)}
+                        </div>
+                      </div>
+                      <Button size="sm" variant="outline" onClick={() => closeReports(g.place, g.reports)}>Clear</Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {closed.length > 0 ? (
               <div className="pt-2">
                 <div className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">Closed in the last 10 minutes</div>
