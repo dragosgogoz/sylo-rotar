@@ -28,6 +28,8 @@
     { "from": "medical-post-east", "to": "gate-b", "use": "service", "width": 5 },
     { "from": "gate-b", "to": "backstage-main", "use": "service", "width": 5 },
     { "from": "backstage-main", "to": "main-stage", "use": "service", "width": 5 },
+    { "from": "main-stage", "to": "main-arena-front-left", "use": "service", "width": 4 },
+    { "from": "main-stage", "to": "main-arena-front-right", "use": "service", "width": 4 },
     { "from": "backstage-main", "to": "medical-post-arena-right", "use": "service", "width": 4 },
     { "from": "medical-post-arena-right", "to": "main-arena-front-right", "use": "emergency", "width": 4 },
     { "from": "control-room", "to": "main-stage", "use": "service", "width": 4 },

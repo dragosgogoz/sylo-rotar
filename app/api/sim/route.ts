@@ -1,4 +1,8 @@
-import { fail, readBody } from "@/lib/http";
+import { Refusal, setCallerZone } from "@/lib/cases";
+import { setEnds, setStarts, surge } from "@/lib/crowd";
+import { answer, readBody } from "@/lib/http";
+import { loadSite } from "@/lib/site";
+import { book, crowd, reset, save, tools } from "@/lib/store";
 
 const ACTIONS: { [action: string]: "stage" | "place" | null } = {
   set_starts: "stage",
@@ -9,16 +13,28 @@ const ACTIONS: { [action: string]: "stage" | "place" | null } = {
 };
 
 // POST /api/sim: the control page drives the simulated crowd.
-// Skeleton: checks the body and does nothing.
 export async function POST(request: Request) {
-  const body = await readBody(request);
-  const action = body?.action;
-  if (!body || typeof action !== "string" || !(action in ACTIONS)) {
-    return fail(400, `"action" must be one of: ${Object.keys(ACTIONS).join(", ")}.`);
-  }
-  const needs = ACTIONS[action];
-  if (needs && (typeof body[needs] !== "string" || body[needs] === "")) {
-    return fail(400, `"${action}" needs "${needs}", a place id.`);
-  }
-  return Response.json({ ok: true });
+  const input = await readBody(request);
+  return answer(() => {
+    const body = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+    const action = body.action;
+    if (typeof action !== "string" || !(action in ACTIONS)) {
+      throw new Refusal(400, `"action" must be one of: ${Object.keys(ACTIONS).join(", ")}.`);
+    }
+    const needs = ACTIONS[action];
+    const placeId = (needs ? body[needs] : "") as string;
+    if (needs && (typeof placeId !== "string" || placeId === "")) {
+      throw new Refusal(400, `"${action}" needs "${needs}", a place id.`);
+    }
+
+    if (action === "set_starts") setStarts(crowd(), placeId, Math.random);
+    if (action === "set_ends") setEnds(crowd(), placeId, Math.random);
+    if (action === "surge") surge(crowd(), placeId, Math.random);
+    if (action === "reset") reset();
+    if (action === "caller_zone") {
+      setCallerZone(book(), loadSite(), placeId, tools());
+      save();
+    }
+    return { ok: true };
+  });
 }
