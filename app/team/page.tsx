@@ -3,7 +3,9 @@
 // The responder's first page: pick which team this phone is.
 
 import Link from "next/link";
-import type { State, TeamKind } from "@/lib/shapes";
+import { useEffect, useState } from "react";
+import type { Site, State, TeamKind } from "@/lib/shapes";
+import { getSite } from "@/components/api";
 import { usePoll } from "@/components/usePoll";
 import { TEAM } from "@/components/labels";
 
@@ -12,6 +14,12 @@ const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 export default function Teams() {
   const { data: state, error } = usePoll<State>("/api/state", 3000);
   const teams = state?.teams ?? [];
+  // The post each team stands on, so a tester can pick a team by where it is.
+  const [site, setSite] = useState<Site | null>(null);
+  useEffect(() => {
+    getSite().then(setSite).catch(() => {});
+  }, []);
+  const placeName = (id: string) => site?.places.find((p) => p.id === id)?.name ?? "";
 
   return (
     <div className="min-h-dvh bg-[#0b0e14] text-white">
@@ -33,8 +41,9 @@ export default function Teams() {
               </h2>
               <div className="grid grid-cols-2 gap-2.5">
                 {list.map((t) => (
-                  <Link key={t.id} href={`/team/${t.id}`} className="flex min-h-[60px] flex-col justify-center rounded-xl bg-[#1c2230] px-4 ring-1 ring-[#2f3850] active:scale-[0.99]">
+                  <Link key={t.id} href={`/team/${t.id}`} className="flex min-h-[76px] flex-col justify-center rounded-xl bg-[#1c2230] px-4 py-2 ring-1 ring-[#2f3850] active:scale-[0.99]">
                     <span className="text-lg font-semibold">{t.name}</span>
+                    <span className="text-sm leading-tight text-[#aab3c5]">{placeName(t.place)}</span>
                     <span className="text-sm text-[#aab3c5]">{t.status === "free" ? "Free" : "On a call"}</span>
                   </Link>
                 ))}
