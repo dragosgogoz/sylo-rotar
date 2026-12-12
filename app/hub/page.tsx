@@ -1,0 +1,308 @@
+"use client";
+
+// The admin page ("Sylo Control"): what the organisers see. The incidents on
+// the left, the live map in the middle, warnings and teams on the right.
+// Light on purpose: it goes on a projector.
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { QRCodeSVG } from "qrcode.react";
+import { QrCode, TriangleAlert, X } from "lucide-react";
+import { toast } from "sonner";
+import type { Case, Route, State, Team, TeamKind } from "@/lib/shapes";
+import { Toaster } from "@/components/ui/sonner";
+import { Button } from "@/components/ui/button";
+import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
+import { usePoll } from "@/components/usePoll";
+import { assignCase, getSite, setStatus } from "@/components/api";
+import { ago, COLOUR_HEX, KIND, minutesText, STATUS, TEAM, URGENCY } from "@/components/labels";
+
+const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
+
+export default function Hub() {
+  const [site, setSite] = useState<SiteWithGround | null>(null);
+  const { data: state, error } = usePoll<State>("/api/state");
+  const [picked, setPicked] = useState<string | null>(null);
+  const [code, setCode] = useState<{ title: string; path: string } | null>(null);
+
+  useEffect(() => {
+    getSite().then(setSite).catch(() => {});
+  }, []);
+
+  const placeName = useMemo(() => {
+    const names = new Map((site?.places ?? []).map((p) => [p.id, p.name]));
+    return (id: string) => names.get(id) ?? id;
+  }, [site]);
+
+  const live = useMemo(
+    () =>
+      (state?.cases ?? [])
+        .filter((c) => c.status !== "closed")
+        .sort((a, b) => a.urgency - b.urgency || a.opened_at.localeCompare(b.opened_at)),
+    [state],
+  );
+  const closed = (state?.cases ?? []).filter((c) => c.status === "closed");
+  const pickedCase = live.find((c) => c.id === picked) ?? null;
+  const routed = pickedCase && pickedCase.team ? pickedCase.id : null;
+  const { data: route } = usePoll<Route>(routed ? `/api/cases/${routed}/route` : null);
+
+  const teams = state?.teams ?? [];
+  const teamName = (id: string | null) => teams.find((t) => t.id === id)?.name ?? id ?? "";
+
+  async function assign(c: Case, team: string) {
+    const answer = await assignCase(c.id, team);
+    if (answer.ok) toast.success(`${teamName(team)} sent to ${placeName(c.place)}`);
+    else toast.error(answer.error);
+  }
+
+  async function close(c: Case) {
+    const answer = await setStatus(c.id, "closed");
+    if (answer.ok) toast.success("Report closed");
+    else toast.error(answer.error);
+  }
+
+  return (
+    <div className="flex h-screen flex-col bg-[#f5f6f8] text-[#171b26]">
+      <Toaster position="top-center" richColors />
+
+      <header className="flex items-center gap-6 border-b border-[#dde2ea] bg-white px-5 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-8 place-items-center rounded-lg bg-[#e23d14] text-lg font-bold text-white">S</span>
+          <div className="leading-tight">
+            <div className="font-semibold">Sylo Control</div>
+            <div className="text-xs text-[#4d5b6e]">Festival help line · simulated crowd</div>
+          </div>
+        </div>
+        <div className="ml-auto flex items-center gap-5 text-sm tabular-nums">
+          <Count label="Open calls" value={live.filter((c) => c.status === "open").length} hot />
+          <Count label="On the way" value={live.filter((c) => c.status === "assigned").length} />
+          {TEAM_KINDS.map((k) => (
+            <Count key={k} label={`${TEAM[k].plural} free`} value={teams.filter((t) => t.kind === k && t.status === "free").length} />
+          ))}
+          <Count label="Warnings" value={state?.warnings.length ?? 0} hot />
+          <span className="font-mono text-base">{state ? new Date(state.now).toLocaleTimeString("en-GB") : "--:--:--"}</span>
+          <Button variant="outline" size="sm" onClick={() => setCode({ title: "Participant page", path: "/" })}>
+            <QrCode /> Participant code
+          </Button>
+        </div>
+      </header>
+
+      {error && !state ? <div className="bg-[#fde8e8] px-5 py-2 text-sm text-[#b91c1c]">{error}</div> : null}
+
+      <div className="flex min-h-0 flex-1">
+        {/* Incidents */}
+        <aside className="flex w-[360px] shrink-0 flex-col border-r border-[#dde2ea] bg-white">
+          <h2 className="border-b border-[#edf0f4] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">
+            Calls · {live.length}
+          </h2>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+            {live.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-[#dde2ea] px-4 py-6 text-sm text-[#4d5b6e]">No open calls.</p>
+            ) : null}
+            {live.map((c) => (
+              <CaseCard
+                key={c.id}
+                c={c}
+                now={state!.now}
+                place={placeName(c.place)}
+                teams={teams}
+                picked={picked === c.id}
+                onPick={() => setPicked(picked === c.id ? null : c.id)}
+                onAssign={(team) => assign(c, team)}
+                onClose={() => close(c)}
+              />
+            ))}
+            {closed.length > 0 ? (
+              <div className="pt-2">
+                <div className="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">Closed in the last 10 minutes</div>
+                {closed.map((c) => (
+                  <div key={c.id} className="flex items-center justify-between rounded-md px-2 py-1 text-sm text-[#4d5b6e]">
+                    <span>{KIND[c.kind].short} · {placeName(c.place)}</span>
+                    <span className="font-mono text-xs">{c.id}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </aside>
+
+        {/* Map */}
+        <main className="relative min-w-0 flex-1 bg-[#e3e6ec]">
+          {site ? (
+            <SiteMap site={site} state={state} route={route} selectedCase={picked} onSelectCase={(id) => setPicked(picked === id ? null : id)} className="h-full w-full" />
+          ) : (
+            <div className="grid h-full place-items-center text-[#4d5b6e]">Loading the site…</div>
+          )}
+          <Legend />
+          {route && pickedCase ? (
+            <div className="absolute left-4 top-4 max-w-sm rounded-lg border border-[#dde2ea] bg-white px-3.5 py-2.5 text-sm">
+              <div className="font-semibold">{teamName(route.team)} → {placeName(route.zone)}</div>
+              <div className="text-[#4d5b6e]">{minutesText(route.minutes)} · enter from {placeName(route.entry)}</div>
+              {route.changed_because ? <div className="mt-1 font-medium text-[#9a5b00]">{route.changed_because}</div> : null}
+            </div>
+          ) : null}
+        </main>
+
+        {/* Site */}
+        <aside className="flex w-[280px] shrink-0 flex-col border-l border-[#dde2ea] bg-white">
+          <h2 className="border-b border-[#edf0f4] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">Crowd warnings</h2>
+          <div className="space-y-1.5 p-3">
+            {(state?.warnings ?? []).length === 0 ? <p className="text-sm text-[#4d5b6e]">None.</p> : null}
+            {state?.warnings.map((w) => (
+              <div key={w.place} className="flex items-start gap-2 rounded-md border border-[#f3b4b4] bg-[#fde8e8] px-2.5 py-1.5 text-sm">
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[#b91c1c]" />
+                <div>
+                  <div className="font-medium">{placeName(w.place)}</div>
+                  <div className="text-xs text-[#7f1d1d]">
+                    {w.level >= 5 ? "Packed" : `Level ${w.level}`}
+                    {w.reports > 0 ? ` · ${w.reports} "too tight" report${w.reports === 1 ? "" : "s"}` : ""}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <h2 className="border-y border-[#edf0f4] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">Teams</h2>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {TEAM_KINDS.map((k) => {
+              const list = teams.filter((t) => t.kind === k);
+              if (list.length === 0) return null;
+              return (
+                <div key={k} className="mb-3">
+                  <div className="mb-1 text-xs font-semibold" style={{ color: TEAM[k].hex }}>{TEAM[k].plural}</div>
+                  {list.map((t) => (
+                    <div key={t.id} className="flex items-center gap-2 py-0.5 text-sm">
+                      <span className="size-2 shrink-0 rounded-full" style={{ background: t.status === "free" ? "#1c7a46" : "#9a5b00" }} />
+                      <Link href={`/team/${t.id}`} target="_blank" className="min-w-0 flex-1 truncate hover:underline">{t.name}</Link>
+                      <span className="text-xs text-[#4d5b6e]">{t.status === "free" ? "free" : t.case}</span>
+                      <button className="text-[#4d5b6e] hover:text-[#171b26]" aria-label={`Show the code for ${t.name}`} onClick={() => setCode({ title: t.name, path: `/team/${t.id}` })}>
+                        <QrCode className="size-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+            <Link href="/team" target="_blank" className="text-sm text-[#4d5b6e] underline">All responder pages</Link>
+          </div>
+        </aside>
+      </div>
+
+      {code ? <CodeSheet title={code.title} path={code.path} onClose={() => setCode(null)} /> : null}
+    </div>
+  );
+}
+
+function Count({ label, value, hot }: { label: string; value: number; hot?: boolean }) {
+  return (
+    <span className="flex items-baseline gap-1.5">
+      <span className={`text-lg font-semibold ${hot && value > 0 ? "text-[#b91c1c]" : ""}`}>{value}</span>
+      <span className="text-xs text-[#4d5b6e]">{label}</span>
+    </span>
+  );
+}
+
+function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose }: {
+  c: Case; now: string; place: string; teams: Team[]; picked: boolean;
+  onPick: () => void; onAssign: (team: string) => void; onClose: () => void;
+}) {
+  const kind = KIND[c.kind];
+  const free = teams.filter((t) => t.kind === c.team_kind && t.status === "free");
+  const suggested = teams.find((t) => t.id === c.suggested_team);
+  const [other, setOther] = useState("");
+  const team = teams.find((t) => t.id === c.team);
+
+  return (
+    <div
+      onClick={onPick}
+      className={`cursor-pointer rounded-lg border bg-white p-3 ${picked ? "border-[#171b26] ring-1 ring-[#171b26]" : "border-[#dde2ea] hover:border-[#b7c0cf]"}`}
+    >
+      <div className="flex items-start gap-2.5">
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: COLOUR_HEX[c.colour] }}>
+          <kind.Icon className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold leading-tight">{kind.short}</div>
+          <div className="truncate text-sm text-[#4d5b6e]">{place}</div>
+        </div>
+        <div className="text-right text-xs text-[#4d5b6e]">
+          <div className={c.urgency === 1 ? "font-semibold text-[#b91c1c]" : ""}>{URGENCY[c.urgency]}</div>
+          <div>{ago(c.opened_at, now)}</div>
+        </div>
+      </div>
+      {c.note ? <p className="mt-2 rounded bg-[#f5f6f8] px-2 py-1 text-sm">{c.note}</p> : null}
+
+      <div className="mt-2.5 text-sm" onClick={(e) => e.stopPropagation()}>
+        {c.status === "open" && c.team_kind ? (
+          <>
+            <div className="mb-1.5 text-[#4d5b6e]">
+              {suggested ? <>Waiting for <b className="text-[#171b26]">{suggested.name}</b> to take it</> : `No free ${TEAM[c.team_kind].label.toLowerCase()} team`}
+            </div>
+            <div className="flex items-center gap-2">
+              {suggested ? (
+                <Button size="sm" className="bg-[#e23d14] text-white hover:bg-[#c93410]" onClick={() => onAssign(suggested.id)}>
+                  Send {suggested.name}
+                </Button>
+              ) : null}
+              {free.length > 1 ? (
+                <>
+                  <select className="h-7 min-w-0 flex-1 rounded-md border border-[#dde2ea] bg-white px-1.5 text-sm" value={other} onChange={(e) => setOther(e.target.value)} aria-label="Pick another team">
+                    <option value="">Another team…</option>
+                    {free.filter((t) => t.id !== c.suggested_team).map((t) => (
+                      <option key={t.id} value={t.id}>{t.name}</option>
+                    ))}
+                  </select>
+                  {other ? <Button size="sm" variant="outline" onClick={() => onAssign(other)}>Send</Button> : null}
+                </>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+        {c.status === "open" && !c.team_kind ? (
+          <div className="flex items-center justify-between">
+            <span className="text-[#4d5b6e]">For the control room</span>
+            <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
+          </div>
+        ) : null}
+        {c.status !== "open" ? (
+          <div className="flex items-center justify-between">
+            <span><b>{team?.name ?? c.team}</b> · {STATUS[c.status]}</span>
+            {c.status === "assigned" ? <span className="font-semibold tabular-nums">{minutesText(c.minutes)}</span> : null}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Legend() {
+  const heat = ["#d6ebd2", "#ffe58f", "#ffb561", "#f97843", "#e02424"];
+  return (
+    <div className="absolute bottom-4 left-4 flex items-center gap-3 rounded-lg border border-[#dde2ea] bg-white/95 px-3 py-1.5 text-xs text-[#4d5b6e]">
+      <span className="flex items-center gap-1">
+        Crowd
+        {heat.map((h, i) => <span key={i} className="inline-block h-3 w-4" style={{ background: h }} />)}
+        packed
+      </span>
+      <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#cdd5e3]" /> Staff only</span>
+      <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#ffdcae]" /> Emergency lane</span>
+      <span>Each dot: 100 people</span>
+    </div>
+  );
+}
+
+/** A code to scan, for opening a page on a phone. */
+function CodeSheet({ title, path, onClose }: { title: string; path: string; onClose: () => void }) {
+  const url = typeof window === "undefined" ? path : `${window.location.origin}${path}`;
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40" onClick={onClose}>
+      <div className="rounded-xl bg-white p-6 text-center" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-3 flex items-center justify-between gap-8">
+          <span className="text-lg font-semibold">{title}</span>
+          <button onClick={onClose} aria-label="Close"><X className="size-5" /></button>
+        </div>
+        <QRCodeSVG value={url} size={260} marginSize={2} />
+        <div className="mt-3 font-mono text-xs text-[#4d5b6e]">{url}</div>
+      </div>
+    </div>
+  );
+}
