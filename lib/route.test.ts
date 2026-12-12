@@ -31,6 +31,7 @@ function caseAt(x: number, y: number, zone: string): Case {
     id: "c-001", kind: "hurt", team_kind: "medic", urgency: 2, x, y, place: zone, note: "", colour: "green",
     blink: true, status: "assigned", suggested_team: null, team: "medic-1", minutes: null,
     opened_at: "", assigned_at: null, with_person_at: null, closed_at: null,
+    wristband: null, flagged: false, code: "G-1", beacon_key: "k",
   };
 }
 

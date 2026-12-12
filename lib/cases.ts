@@ -4,7 +4,7 @@
 // the one real Book and saves it.
 
 import type {
-  Case, CaseKind, Colour, FanView, Place, Point, Site, Team, TeamKind,
+  BeaconView, Case, CaseKind, Colour, FanView, Place, Point, Site, Team, TeamKind,
 } from "./shapes.ts";
 import { CASE_KINDS, KIND_RULES } from "./shapes.ts";
 import { centre, placeAt } from "./site.ts";
@@ -34,6 +34,12 @@ export type Book = {
   next_colour: number;
   /** Where a caller with no location is placed. Set from the control page. */
   caller_zone: string | null;
+  /** Which case each wristband holds. Wristband codes are simulated in the demo. */
+  wristbands?: { [wristband: string]: string };
+  /** How many of each wristband's calls were closed as false alarms. */
+  false_alarms?: { [wristband: string]: number };
+  /** When each friend's phone last showed a case's beacon: case id, then the phone's own random id. */
+  signals?: { [caseId: string]: { [viewer: string]: number } };
 };
 
 export type Tools = {
@@ -44,11 +50,20 @@ export type Tools = {
   travel: (team: Team, c: Case) => number;
   /** A crowd dot inside a place, if the crowd has one there. */
   dotIn?: (place: Place) => Point | null;
+  /** A key nobody can guess, for a case's beacon link. Without it one is made from `random`. */
+  token?: () => string;
 };
 
 const COLOURS: Colour[] = ["green", "blue", "magenta", "orange"];
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 const KEEP_CLOSED_MINUTES = 10;
+/** A wristband with this many false alarms has its next calls flagged for the hub. */
+export const FALSE_ALARM_LIMIT = 2;
+const NOTE_LENGTH = 200;
+const WRISTBAND_FORM = /^[A-Z0-9]+(-[A-Z0-9]+)*$/;
+const COLOUR_LETTER: { [C in Colour]: string } = { green: "G", blue: "B", magenta: "M", orange: "O" };
+/** A friend's phone counts as signalling for this long after it last asked. */
+const SIGNAL_MS = 10_000;
 
 /** Problems with a team list, as plain sentences. */
 export function checkTeams(site: Site, seeds: unknown): string[] {
@@ -161,6 +176,13 @@ function nextColour(book: Book): Colour {
   return colour;
 }
 
+/** A key from the tools' own random numbers. The real store gives a stronger one. */
+function keyFrom(random: () => number): string {
+  let key = "";
+  for (let i = 0; i < 16; i++) key += Math.floor(random() * 36).toString(36);
+  return key;
+}
+
 function roundMinutes(minutes: number): number {
   return Math.round(minutes * 10) / 10;
 }
@@ -195,8 +217,27 @@ export function openCase(book: Book, site: Site, input: unknown, tools: Tools): 
   }
   const device = body.device;
 
+  let wristband: string | null = null;
+  if (body.wristband !== undefined) {
+    const code = typeof body.wristband === "string" ? body.wristband.trim().toUpperCase() : "";
+    if (code.length < 4 || code.length > 24 || !WRISTBAND_FORM.test(code)) {
+      throw new Refusal(400, `"wristband" must be the code on the wristband, such as BP-7K2M-91.`);
+    }
+    wristband = code;
+  }
+  if (body.note !== undefined && typeof body.note !== "string") {
+    throw new Refusal(400, `"note" must be text.`);
+  }
+  const callerNote = ((body.note as string | undefined) ?? "").trim().slice(0, NOTE_LENGTH);
+
   const held = book.cases.find((c) => c.id === book.devices[device]);
   if (held && held.status !== "closed") return held;
+  // One wristband holds one call too: a second phone that scans it joins the call already open.
+  const worn = wristband ? book.cases.find((c) => c.id === book.wristbands?.[wristband]) : undefined;
+  if (worn && worn.status !== "closed") {
+    book.devices[device] = worn.id;
+    return worn;
+  }
 
   const hasX = body.x !== undefined;
   const hasY = body.y !== undefined;
@@ -222,6 +263,8 @@ export function openCase(book: Book, site: Site, input: unknown, tools: Tools): 
   }
 
   const rule = KIND_RULES[kind];
+  const colour = nextColour(book);
+  const flagged = wristband !== null && (book.false_alarms?.[wristband] ?? 0) >= FALSE_ALARM_LIMIT;
   const c: Case = {
     id: `c-${String(book.next_case).padStart(3, "0")}`,
     kind,
@@ -230,8 +273,8 @@ export function openCase(book: Book, site: Site, input: unknown, tools: Tools): 
     x: at.x,
     y: at.y,
     place: place.id,
-    note: "",
-    colour: nextColour(book),
+    note: callerNote ? `Caller: ${callerNote}` : "",
+    colour,
     blink: rule.blink,
     status: "open",
     suggested_team: null,
@@ -241,11 +284,16 @@ export function openCase(book: Book, site: Site, input: unknown, tools: Tools): 
     assigned_at: null,
     with_person_at: null,
     closed_at: null,
+    wristband,
+    flagged,
+    code: `${COLOUR_LETTER[colour]}-${book.next_case}`,
+    beacon_key: tools.token ? tools.token() : keyFrom(tools.random),
   };
   book.next_case += 1;
   book.cases.push(c);
   book.devices[device] = c.id;
-  write(book, tools, c.id, `Opened: ${kind} at ${place.id}`, "fan");
+  if (wristband) (book.wristbands ??= {})[wristband] = c.id;
+  write(book, tools, c.id, `Opened: ${kind} at ${place.id}${flagged ? " (wristband flagged for false alarms)" : ""}`, "fan");
   refreshSuggestions(book, tools);
   return c;
 }
@@ -293,6 +341,12 @@ export function stepCase(book: Book, id: string, input: unknown, tools: Tools): 
   if (body.note !== undefined && typeof body.note !== "string") {
     throw new Refusal(400, `"note" must be text.`);
   }
+  if (body.false_alarm !== undefined && typeof body.false_alarm !== "boolean") {
+    throw new Refusal(400, `"false_alarm" must be true or false.`);
+  }
+  if (body.false_alarm === true && body.status !== "closed") {
+    throw new Refusal(400, `"false_alarm" goes with closing a case.`);
+  }
   const who = c.team ?? "hub";
   const note = (body.note as string | undefined)?.trim() ?? "";
   const now = tools.now().toISOString();
@@ -315,7 +369,13 @@ export function stepCase(book: Book, id: string, input: unknown, tools: Tools): 
       team.status = "free";
       team.case = null;
     }
-    write(book, tools, c.id, note ? `Closed: ${note}` : "Closed", who);
+    const falseAlarm = body.false_alarm === true;
+    if (falseAlarm && c.wristband) {
+      const counts = (book.false_alarms ??= {});
+      counts[c.wristband] = (counts[c.wristband] ?? 0) + 1;
+    }
+    if (book.signals) delete book.signals[c.id];
+    write(book, tools, c.id, `${falseAlarm ? "Closed as a false alarm" : "Closed"}${note ? `: ${note}` : ""}`, who);
   }
   if (note) {
     const line = `${who === "hub" ? "Hub" : "Team"}: ${note}`;
@@ -360,11 +420,37 @@ function message(c: Case): string {
   }
 }
 
+/** How many friends' phones showed this case's beacon in the last ten seconds. */
+function friendsSignalling(book: Book, id: string, now: number): number {
+  return Object.values(book.signals?.[id] ?? {}).filter((at) => now - at < SIGNAL_MS).length;
+}
+
 /** What the fan's page shows for one case. */
-export function fanView(book: Book, id: string): FanView {
+export function fanView(book: Book, id: string, tools?: Tools): FanView {
   const c = findCase(book, id);
   const team = book.teams.find((t) => t.id === c.team);
-  return { case: c, team_name: team ? team.name : null, message: message(c) };
+  const friends = tools ? friendsSignalling(book, id, tools.now().getTime()) : 0;
+  return { case: c, team_name: team ? team.name : null, message: message(c), friends };
+}
+
+/**
+ * What a friend's phone is told, so it can blink in the same colour. It needs
+ * the case's key; a wrong key gets the same answer as a case that does not
+ * exist. `viewer` is the friend's phone's own random id, used only to count
+ * the phones that are signalling.
+ */
+export function beaconView(book: Book, id: string, key: unknown, viewer: unknown, tools: Tools): BeaconView {
+  const c = book.cases.find((one) => one.id === id);
+  if (!c || typeof key !== "string" || key === "" || key !== c.beacon_key) {
+    throw new Refusal(404, "This beacon link is not valid.");
+  }
+  if (typeof viewer === "string" && viewer !== "" && viewer.length <= 64 && c.status === "assigned" && c.blink) {
+    const seen = ((book.signals ??= {})[c.id] ??= {});
+    const now = tools.now().getTime();
+    for (const [who, at] of Object.entries(seen)) if (now - at >= SIGNAL_MS) delete seen[who];
+    if (viewer in seen || Object.keys(seen).length < 50) seen[viewer] = now;
+  }
+  return { colour: c.colour, code: c.code, status: c.status, team_kind: c.team_kind, blink: c.blink };
 }
 
 /** The control page sets where callers with no location are placed. */

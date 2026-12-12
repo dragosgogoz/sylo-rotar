@@ -32,6 +32,7 @@ function caseIn(site: Site, zone: string): Case {
     id: "c-001", kind: "collapsed", team_kind: "medic", urgency: 1, ...at, place: zone, note: "", colour: "green",
     blink: true, status: "assigned", suggested_team: null, team: "medic-test", minutes: null,
     opened_at: "", assigned_at: null, with_person_at: null, closed_at: null,
+    wristband: null, flagged: false, code: "G-1", beacon_key: "k",
   };
 }
 

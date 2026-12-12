@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  type Book, type Tools, Refusal, assignCase, blinkCase, callerZone, checkTeams, fanView,
+  type Book, type Tools, Refusal, assignCase, beaconView, blinkCase, callerZone, checkTeams, fanView,
   newBook, openCase, setCallerZone, stepCase, visibleCases,
 } from "./cases.ts";
 import type { Site } from "./shapes.ts";
@@ -290,4 +290,117 @@ test("a team list is checked against the site", () => {
     { id: "a", name: "", kind: "pilot", place: "guard" },
   ]);
   assert.equal(problems.length, 4, problems.join("\n"));
+});
+
+// ---- Wristbands, match codes, beacons ----
+
+test("a call keeps the wristband's code, in capitals, and a call without one still works", () => {
+  const { book, tools } = setup();
+  const a = openCase(book, site, { kind: "hurt", device: "d-1", wristband: "bp-7k2m-91" }, tools);
+  assert.equal(a.wristband, "BP-7K2M-91");
+  assert.equal(a.flagged, false);
+  const b = openCase(book, site, { kind: "hurt", device: "d-2" }, tools);
+  assert.equal(b.wristband, null);
+  assert.notEqual(a.id, b.id);
+});
+
+test("a wristband code that is not a code is refused", () => {
+  const { book, tools } = setup();
+  for (const wristband of ["", "ab", "has space", "x".repeat(30), 42, "BP--1", "<script>"]) {
+    refused(400, () => openCase(book, site, { kind: "hurt", device: "d-1", wristband }, tools));
+  }
+});
+
+test("one wristband holds one call: a second phone that scans it joins that call", () => {
+  const { book, tools } = setup();
+  const first = openCase(book, site, { kind: "collapsed", device: "d-owner", wristband: "BP-AAAA-01" }, tools);
+  const friend = openCase(book, site, { kind: "hurt", device: "d-friend", wristband: "BP-AAAA-01" }, tools);
+  assert.equal(friend.id, first.id);
+  assert.equal(book.cases.length, 1);
+  assert.equal(book.devices["d-friend"], first.id);
+  // Once it is closed the wristband can call again.
+  stepCase(book, first.id, { status: "closed" }, tools);
+  const again = openCase(book, site, { kind: "hurt", device: "d-owner", wristband: "BP-AAAA-01" }, tools);
+  assert.notEqual(again.id, first.id);
+});
+
+test("a wristband is flagged after two calls closed as false alarms, and not before", () => {
+  const { book, tools } = setup();
+  const call = () => openCase(book, site, { kind: "hurt", device: "d-1", wristband: "BP-FAKE-77" }, tools);
+  const one = call();
+  stepCase(book, one.id, { status: "closed", false_alarm: true }, tools);
+  const two = call();
+  assert.equal(two.flagged, false);
+  stepCase(book, two.id, { status: "closed", false_alarm: true, note: "nobody there" }, tools);
+  const three = call();
+  assert.equal(three.flagged, true);
+  assert.match(book.log.at(-1)!.what, /flagged/);
+  // Another wristband is not touched, and an ordinary close does not count.
+  const other = openCase(book, site, { kind: "hurt", device: "d-2", wristband: "BP-GOOD-01" }, tools);
+  assert.equal(other.flagged, false);
+  stepCase(book, other.id, { status: "closed" }, tools);
+  assert.equal(book.false_alarms?.["BP-GOOD-01"], undefined);
+});
+
+test("false_alarm must be true or false, and only goes with closing", () => {
+  const { book, tools } = setup();
+  const c = openCase(book, site, { kind: "hurt", device: "d-1", wristband: "BP-AAAA-01" }, tools);
+  assignCase(book, c.id, { team: "medic-near" }, tools);
+  refused(400, () => stepCase(book, c.id, { status: "with_person", false_alarm: true }, tools));
+  refused(400, () => stepCase(book, c.id, { status: "closed", false_alarm: "yes" }, tools));
+});
+
+test("a caller's short line is kept on the case, cut to 200 characters", () => {
+  const { book, tools } = setup();
+  const c = openCase(book, site, { kind: "lost", device: "d-1", note: "  I lost someone  " }, tools);
+  assert.equal(c.note, "Caller: I lost someone");
+  const long = openCase(book, site, { kind: "other", device: "d-2", note: "x".repeat(500) }, tools);
+  assert.equal(long.note.length, "Caller: ".length + 200);
+  refused(400, () => openCase(book, site, { kind: "other", device: "d-3", note: 5 }, tools));
+});
+
+test("the match code is the colour's letter and the case number", () => {
+  const { book, tools } = setup();
+  const codes = ["d-1", "d-2", "d-3", "d-4", "d-5"].map((device) => openCase(book, site, { kind: "hurt", device }, tools).code);
+  assert.deepEqual(codes, ["G-1", "B-2", "M-3", "O-4", "G-5"]);
+});
+
+test("each case has its own beacon key, and the store's token is used when given", () => {
+  const { book, tools } = setup();
+  let n = 0;
+  const a = openCase(book, site, { kind: "hurt", device: "d-1" }, { ...tools, random: () => (n++ % 36) / 36 });
+  assert.equal(a.beacon_key.length, 16);
+  const b = openCase(book, site, { kind: "hurt", device: "d-2" }, { ...tools, token: () => "from-the-store" });
+  assert.equal(b.beacon_key, "from-the-store");
+});
+
+test("the beacon answers only with the right key, and tells nothing about the person", () => {
+  const { book, tools } = setup();
+  const c = openCase(book, site, { kind: "collapsed", device: "d-1", wristband: "BP-AAAA-01", note: "by the bar" }, { ...tools, token: () => "right-key" });
+  refused(404, () => beaconView(book, c.id, "wrong-key", "v-1", tools));
+  refused(404, () => beaconView(book, c.id, null, "v-1", tools));
+  refused(404, () => beaconView(book, c.id, "", "v-1", tools));
+  refused(404, () => beaconView(book, "c-999", "right-key", "v-1", tools));
+  const view = beaconView(book, c.id, "right-key", "v-1", tools);
+  assert.deepEqual(view, { colour: "green", code: "G-1", status: "open", team_kind: "medic", blink: true });
+});
+
+test("friends' phones are counted while a team is on its way, for ten seconds each", () => {
+  const { book, tools, clock } = setup();
+  const c = openCase(book, site, { kind: "hurt", device: "d-1" }, { ...tools, token: () => "k" });
+  // Before a team is sent nobody is signalling.
+  beaconView(book, c.id, "k", "v-1", tools);
+  assert.equal(fanView(book, c.id, tools).friends, 0);
+  assignCase(book, c.id, { team: "medic-near" }, tools);
+  beaconView(book, c.id, "k", "v-1", tools);
+  beaconView(book, c.id, "k", "v-1", tools);
+  beaconView(book, c.id, "k", "v-2", tools);
+  beaconView(book, c.id, "k", null, tools);
+  assert.equal(fanView(book, c.id, tools).friends, 2);
+  clock.at += 6_000;
+  beaconView(book, c.id, "k", "v-2", tools);
+  clock.at += 6_000;
+  assert.equal(fanView(book, c.id, tools).friends, 1);
+  stepCase(book, c.id, { status: "closed" }, tools);
+  assert.equal(fanView(book, c.id, tools).friends, 0);
 });

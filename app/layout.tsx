@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -15,6 +15,12 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Sylo",
   description: "The help line for a festival crowd",
+  // Shown under the icon when the page is added to an iPhone's Home Screen.
+  appleWebApp: { capable: true, title: "Sylo Help", statusBarStyle: "black-translucent" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0b0e14",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

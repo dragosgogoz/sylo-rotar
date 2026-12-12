@@ -132,6 +132,7 @@ function OnCall({ mine, route, site, state, teamId, placeName }: {
   mine: Case; route: Route | null; site: SiteWithGround | null; state: State; teamId: string; placeName: (id: string) => string;
 }) {
   const [note, setNote] = useState("");
+  const [falseAlarm, setFalseAlarm] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const [wide, setWide] = useState(false); // the whole site instead of the zoomed way
   const steps = useMemo(() => (route && site ? routeSteps(route, site) : []), [route, site]);
@@ -141,7 +142,7 @@ function OnCall({ mine, route, site, state, teamId, placeName }: {
 
   async function step(status: "with_person" | "closed") {
     setSaid(null);
-    const answer = await setStatus(mine.id, status, status === "closed" ? note.trim() || undefined : undefined);
+    const answer = await setStatus(mine.id, status, status === "closed" ? note.trim() || undefined : undefined, status === "closed" && falseAlarm);
     if (!answer.ok) setSaid(answer.error);
   }
 
@@ -181,10 +182,17 @@ function OnCall({ mine, route, site, state, teamId, placeName }: {
                 Look for the {mine.colour} phone
               </p>
             ) : null}
+            <MatchCode code={mine.code} hex={hex} />
           </>
         ) : (
-          <p className="text-3xl font-bold">You are with the person.</p>
+          <>
+            <p className="text-3xl font-bold">You are with the person.</p>
+            <MatchCode code={mine.code} hex={hex} />
+          </>
         )}
+        {mine.flagged ? (
+          <p className="mt-3 rounded-xl bg-[#3a2a08] px-4 py-3 text-base text-[#ffd27a]">This wristband has earlier false alarms. Respond as usual.</p>
+        ) : null}
 
         {mine.note ? <p className="mt-3 rounded-xl bg-[#1c2230] px-4 py-3 text-lg">{mine.note}</p> : null}
 
@@ -234,6 +242,10 @@ function OnCall({ mine, route, site, state, teamId, placeName }: {
                 placeholder="Note (optional)"
                 className="mb-3 min-h-[52px] w-full rounded-xl bg-[#1c2230] px-4 text-lg text-white placeholder:text-[#7b869c] ring-1 ring-[#2f3850]"
               />
+              <label className="mb-3 flex min-h-[48px] items-center gap-3 rounded-xl bg-[#1c2230] px-4 text-lg ring-1 ring-[#2f3850]">
+                <input type="checkbox" checked={falseAlarm} onChange={(e) => setFalseAlarm(e.target.checked)} className="size-5 accent-[#ffb020]" />
+                False alarm: nobody needed help
+              </label>
               <button onClick={() => step("closed")} className="min-h-[68px] w-full rounded-2xl bg-[#16c253] text-2xl font-extrabold text-black active:scale-[0.99]">
                 Closed
               </button>
@@ -242,6 +254,16 @@ function OnCall({ mine, route, site, state, teamId, placeName }: {
           {said ? <p className="mt-3 rounded-xl bg-[#3b1212] px-4 py-3 text-[#ffb4b4]">{said}</p> : null}
         </div>
       </main>
+    </div>
+  );
+}
+
+/** The code on the caller's screen. The team checks it before it starts, so it knows it has the right person. */
+function MatchCode({ code, hex }: { code: string; hex: string }) {
+  return (
+    <div className="mt-3 flex items-center justify-between gap-4 rounded-xl bg-[#1c2230] px-4 py-3 ring-1 ring-[#2f3850]">
+      <span className="text-lg text-[#aab3c5]">Match code</span>
+      <span className="font-mono text-4xl font-black leading-none tabular-nums" style={{ color: hex }}>{code}</span>
     </div>
   );
 }
@@ -266,8 +288,7 @@ function Shell({ team, hex, children }: { team?: string; hex?: string; children:
 }
 
 /**
- * A short double beep made in code (no sound file), and a vibration where the
- * phone allows it. Phones only let a page make sound after a first touch, so
+ * A short double beep made in code (no sound file). Phones only let a page make sound after a first touch, so
  * the sound is unlocked on the first tap anywhere.
  */
 function useAlert(): () => void {
@@ -286,7 +307,6 @@ function useAlert(): () => void {
 
   return useMemo(
     () => () => {
-      navigator.vibrate?.([250, 120, 250]);
       const ctx = audio.current;
       if (!ctx || ctx.state !== "running") return;
       for (const at of [0, 0.28]) {

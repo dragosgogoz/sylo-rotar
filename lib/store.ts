@@ -1,6 +1,7 @@
 // The one Book the server works on. It lives in memory and is saved to
 // data/state.json after each change, so a restart keeps the cases.
 
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Book, type TeamSeed, type Tools, checkTeams, newBook } from "./cases.ts";
@@ -119,7 +120,16 @@ function load(): Book {
       saved.teams.length === start.teams.length &&
       start.teams.every((t) => saved.teams.some((s) => s.id === t.id && s.place === t.place));
     // A saved book is only reused for the same site and the same teams.
-    if (saved.site === start.site && sameTeams && Array.isArray(saved.cases)) return saved;
+    if (saved.site === start.site && sameTeams && Array.isArray(saved.cases)) {
+      // Cases saved before the wristband, the match code and the beacon key existed.
+      for (const c of saved.cases) {
+        c.wristband ??= null;
+        c.flagged ??= false;
+        c.code ??= `${c.colour[0].toUpperCase()}-${Number(c.id.replace(/\D/g, "")) || 0}`;
+        c.beacon_key ??= randomBytes(12).toString("base64url");
+      }
+      return saved;
+    }
   } catch {
     // An unreadable file is ignored; the next save replaces it.
   }
@@ -271,6 +281,7 @@ export function tools(): Tools {
     now: () => new Date(),
     random: Math.random,
     travel,
+    token: () => randomBytes(12).toString("base64url"),
     dotIn: (place) => dotIn(crowd(), place, Math.random),
   };
 }
