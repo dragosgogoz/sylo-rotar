@@ -10,7 +10,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
 import type { Place, Point, Route, Site, State } from "@/lib/shapes";
-import { COLOUR_HEX, KIND, TEAM } from "@/components/labels";
+import { COLOUR_HEX, KIND, STATUS, TEAM } from "@/components/labels";
 
 /** The walkable layer: one character per square. '#' blocked, '.' public, 'e' emergency lane, 's' staff only. */
 export type Walkable = { cell: number; cols: number; rows: number; grid: string[] };
@@ -113,6 +113,11 @@ function CrowdCanvas({ dots, per, box, colour }: { dots: Point[]; per: number; b
 
   return <canvas ref={canvas} style={{ width: "100%", height: "100%", display: "block" }} />;
 }
+
+/** How long a mark or the map takes to glide to its new place: a little longer than the second between updates, so it never stops and starts. */
+const GLIDE = "1.15s";
+
+const PLACE_WORD: { [type: string]: string } = { food: "Food and drink", service: "Water and toilets", entrance: "Entrance", hub: "Control room" };
 
 const centre = (p: Place) => ({ x: p.x + p.width / 2, y: p.y + p.height / 2 });
 
@@ -225,7 +230,9 @@ export function SiteMap({
   // Where the team is, which way the route goes next, and how much is left.
   const pts = route?.points;
   const following = follow && !!pts && pts.length > 1 && fit > 0;
+  const me = focusTeam ? state?.teams.find((t) => t.id === focusTeam) ?? null : null;
   const [turn, setTurn] = useState(0); // degrees; kept continuous so the map never spins the long way round
+  const turned = useRef(false);
   const aim = useMemo(() => {
     if (!pts || pts.length < 2) return null;
     const p0 = pts[0];
@@ -244,11 +251,37 @@ export function SiteMap({
   }, [pts]);
   useEffect(() => {
     if (!aim) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setTurn((old) => old + ((((aim.rot - old) % 360) + 540) % 360) - 180);
+    // The map swings round gently: each second it covers a little over half of what is left to turn.
+    const part = turned.current ? 0.55 : 1; // the first time, all the way at once
+    turned.current = true;
+    setTurn((old) => old + ((((aim.rot - old) % 360) + 540) % 360 - 180) * part);
   }, [aim]);
-  // Metres shown across the screen: closer in as the team gets near.
-  const span = aim ? Math.min(320, Math.max(110, aim.left * 1.7)) : 0;
+  // The first picture is placed at once; only after that does the map glide.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!following) return;
+    const t = setTimeout(() => setSettled(true), 300);
+    return () => { clearTimeout(t); setSettled(false); turned.current = false; };
+  }, [following]);
+  // The way the team is really moving, from its last two positions, for the arrow.
+  const [heading, setHeading] = useState<number | null>(null); // degrees on the plan; continuous
+  const lastSpot = useRef<Point | null>(null);
+  const meX = me?.x;
+  const meY = me?.y;
+  useEffect(() => {
+    if (meX === undefined || meY === undefined) return;
+    const before = lastSpot.current;
+    lastSpot.current = { x: meX, y: meY };
+    if (!before || Math.hypot(meX - before.x, meY - before.y) < 0.5) return;
+    const to = (Math.atan2(meY - before.y, meX - before.x) * 180) / Math.PI + 90;
+    setHeading((old) => (old === null ? to : old + ((((to - old) % 360) + 540) % 360) - 180));
+  }, [meX, meY]);
+  // Metres shown across the screen. Steady, so the map is drawn once and then only slides and turns.
+  const span = 190;
+  // In follow mode the drawing is laid out this many times larger, instead of being stretched: it stays sharp.
+  const grow = following ? size.w / (span * fit) : 1;
+  // The point the camera holds: the team itself (the same position its arrow glides to), or the route's start.
+  const hold = me ?? aim;
 
   // --- Zoom and drag by hand (when not following) --------------------------
   const [zoom, setZoom] = useState({ z: 1, x: 0, y: 0 });
@@ -308,15 +341,28 @@ export function SiteMap({
   const u = following ? span / 100 : Math.max(box.w, box.h) / 100 / Math.sqrt(zoom.z);
   const big = compact ? (following ? 2.3 : 1.6) : 1; // phones need larger marks
 
-  const camera: React.CSSProperties = following && aim
+  const camera: React.CSSProperties = following && hold
     ? {
-        transform: `translate(${size.w / 2}px, ${size.h * 0.7}px) rotate(${turn}deg) scale(${size.w / (span * fit)}) translate(${-(left + (aim.x - box.x) * fit)}px, ${-(top + (aim.y - box.y) * fit)}px)`,
-        transition: "transform 1s linear",
+        width: size.w * grow,
+        height: size.h * grow,
+        transform: `translate(${size.w / 2}px, ${size.h * 0.72}px) rotate(${turn}deg) translate(${-(left + (hold.x - box.x) * fit) * grow}px, ${-(top + (hold.y - box.y) * fit) * grow}px)`,
+        transition: settled ? `transform ${GLIDE} linear` : "none",
+        willChange: "transform",
       }
-    : { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`, transition: moving ? "none" : "transform 160ms ease-out" };
+    : { width: "100%", height: "100%", transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`, transition: moving ? "none" : "transform 160ms ease-out" };
   /** Keeps a label or an icon upright while the map turns under it. */
   const keepUp = (x: number, y: number): React.CSSProperties | undefined =>
-    following ? { transform: `translate(${x}px, ${y}px) rotate(${-turn}deg) translate(${-x}px, ${-y}px)`, transition: "transform 1s linear" } : undefined;
+    following ? { transform: `translate(${x}px, ${y}px) rotate(${-turn}deg) translate(${-x}px, ${-y}px)`, transition: `transform ${GLIDE} linear` } : undefined;
+  // Each layer of the drawing is its own picture, so the moving marks never make the ground redraw.
+  const layer: React.CSSProperties = { position: "absolute", inset: 0, display: "block", willChange: following ? "transform" : undefined };
+
+  // A small label that follows the pointer: which team, which place, which request.
+  const [tip, setTip] = useState<{ x: number; y: number; title: string; more?: string } | null>(null);
+  const hint = (title: string, more?: string) => ({
+    onPointerEnter: (e: React.PointerEvent) => setTip({ ...local(e), title, more }),
+    onPointerMove: (e: React.PointerEvent) => setTip({ ...local(e), title, more }),
+    onPointerLeave: () => setTip(null),
+  });
 
   // The ground never changes, so it is worked out once.
   const ground = useMemo(() => {
@@ -375,15 +421,9 @@ export function SiteMap({
       onPointerCancel={up}
       onWheel={following ? undefined : (e) => { const at = local(e); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, at.x, at.y); }}
     >
-    <svg
-      viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
-      width="100%"
-      height="100%"
-      style={{ display: "block", transformOrigin: "0 0", cursor: onPickPoint ? "crosshair" : zoom.z > 1 && !following ? "grab" : undefined, ...camera }}
-      onClick={onPickPoint ? pick : undefined}
-      role="img"
-      aria-label={`Map of ${site.name}`}
-    >
+    <div style={{ position: "absolute", left: 0, top: 0, transformOrigin: "0 0", ...camera }}>
+    {/* 1. The ground: drawn once. */}
+    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} width="100%" height="100%" style={layer} aria-hidden>
       <defs>
         {/* Blur, then cut the edge sharp again: the 10 m squares melt into rounded ground. */}
         <filter id={soft} x="-5%" y="-5%" width="110%" height="110%" colorInterpolationFilters="sRGB">
@@ -429,15 +469,46 @@ export function SiteMap({
       {site.places.map((p) => {
         const level = state?.level[p.id] ?? 1;
         if (p.type === "arena") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} style={{ transition: "fill 1.2s ease" }} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
         }
         if (level >= 3 && p.type !== "stage" && p.type !== "backstage" && p.type !== "gate") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={9} fill={c.heat[level]} opacity={0.75} style={{ transition: "fill 1.2s ease" }} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={9} fill={c.heat[level]} opacity={0.75} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
         }
         return null;
       })}
       </g>
+      {site.places.filter((p) => p.type === "stage").map((p) => (
+        <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={5} fill={c.stage} stroke={theme === "dark" ? "#3a4257" : "none"} strokeWidth={1.2} />
+      ))}
+    </svg>
 
+    {/* 2. The crowd: redrawn once a second. A few thousand dots are one path; about 100,000 are painted on a canvas. */}
+    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} width="100%" height="100%" style={{ ...layer, pointerEvents: "none" }} aria-hidden>
+      {manyDots && state ? (
+        <foreignObject x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="none">
+          <CrowdCanvas dots={state.dots} per={dotsPer} box={box} colour={c.dot} />
+        </foreignObject>
+      ) : null}
+      <path
+        d={dots}
+        style={compact || manyDots || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
+        stroke={c.dot}
+        strokeWidth={Math.max(1.2, u * 0.3)}
+        strokeLinecap="round"
+        fill="none"
+      />
+    </svg>
+
+    {/* 3. Everything that moves or can be touched. */}
+    <svg
+      viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+      width="100%"
+      height="100%"
+      style={{ ...layer, cursor: onPickPoint ? "crosshair" : zoom.z > 1 && !following ? "grab" : undefined }}
+      onClick={onPickPoint ? pick : undefined}
+      role="img"
+      aria-label={`Map of ${site.name}`}
+    >
       {/* Landmarks */}
       {site.places.map((p) => {
         const m = centre(p);
@@ -446,9 +517,7 @@ export function SiteMap({
           const long = upright ? p.height : p.width;
           const short = upright ? p.width : p.height;
           return (
-            <g key={p.id}>
-              <title>{p.name}</title>
-              <rect x={p.x} y={p.y} width={p.width} height={p.height} rx={5} fill={c.stage} stroke={theme === "dark" ? "#3a4257" : "none"} strokeWidth={1.2} />
+            <g key={p.id} pointerEvents="none">
               <text x={m.x} y={m.y} fill={c.stageInk} fontWeight={700} textAnchor="middle" dominantBaseline="central"
                 fontSize={Math.min(16, short * 0.42, (long / p.name.length) * 1.7)}
                 style={keepUp(m.x, m.y) ?? (upright ? { transform: `translate(${m.x}px, ${m.y}px) rotate(-90deg) translate(${-m.x}px, ${-m.y}px)` } : undefined)}>
@@ -460,9 +529,8 @@ export function SiteMap({
         if (p.type === "medical" || p.type === "security") {
           // The post itself: a quiet ring. The team standing on it is drawn above, larger.
           return (
-            <g key={p.id}>
-              <title>{p.name}</title>
-              <circle cx={m.x} cy={m.y} r={u * 0.7 * big} fill="none" stroke={p.type === "medical" ? TEAM.medic.hex : TEAM.security.hex} strokeWidth={u * 0.18 * big} strokeDasharray={`${u * 0.5} ${u * 0.3}`} opacity={0.7} />
+            <g key={p.id} {...hint(p.name, "Post")}>
+              <circle cx={m.x} cy={m.y} r={u * 0.7 * big} fill="transparent" stroke={p.type === "medical" ? TEAM.medic.hex : TEAM.security.hex} strokeWidth={u * 0.18 * big} strokeDasharray={`${u * 0.5} ${u * 0.3}`} opacity={0.7} />
             </g>
           );
         }
@@ -472,8 +540,7 @@ export function SiteMap({
         if (compact && !isEntrance && !following) return null;
         const r = (isEntrance ? u * 1.7 : u * 1.15) * (compact ? 1.5 : 1);
         return (
-          <g key={p.id} style={keepUp(m.x, m.y)}>
-            <title>{p.name}</title>
+          <g key={p.id} style={keepUp(m.x, m.y)} {...hint(p.name, PLACE_WORD[p.type])}>
             {isEntrance ? (
               <rect x={m.x - r} y={m.y - r} width={r * 2} height={r * 2} rx={r * 0.35} fill={mark.hex} stroke="#fff" strokeWidth={r * 0.14} />
             ) : (
@@ -488,21 +555,6 @@ export function SiteMap({
           </g>
         );
       })}
-
-      {/* The crowd. A few thousand dots are one path; about 100,000 are painted on a canvas. */}
-      {manyDots && state ? (
-        <foreignObject x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="none">
-          <CrowdCanvas dots={state.dots} per={dotsPer} box={box} colour={c.dot} />
-        </foreignObject>
-      ) : null}
-      <path
-        d={dots}
-        style={compact || manyDots || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
-        stroke={c.dot}
-        strokeWidth={Math.max(1.2, u * 0.3)}
-        strokeLinecap="round"
-        fill="none"
-      />
 
       {/* Warnings */}
       {state?.warnings.map((w) => {
@@ -524,8 +576,7 @@ export function SiteMap({
         const m = centre(p);
         const r = u * 1.3 * big;
         return (
-          <g key={place} pointerEvents="none" style={keepUp(m.x, m.y)}>
-            <title>{`${count} "too tight" report${count === 1 ? "" : "s"} from ${p.name}`}</title>
+          <g key={place} style={keepUp(m.x, m.y)} {...hint(p.name, `${count} "too tight" report${count === 1 ? "" : "s"}`)}>
             <circle cx={m.x} cy={m.y} r={r} fill={count >= 3 ? "#b91c1c" : "#fff"} stroke={count >= 3 ? "#fff" : "#b91c1c"} strokeWidth={r * 0.18} />
             <text x={m.x} y={m.y} fill={count >= 3 ? "#fff" : "#b91c1c"} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" dominantBaseline="central">
               {count > 99 ? "99+" : count}
@@ -556,21 +607,23 @@ export function SiteMap({
       {state?.teams.map((t) => {
         const kind = TEAM[t.kind];
         const free = t.status === "free";
-        const me = focusTeam === t.id;
-        const r = u * 1.45 * big * (me ? 1.15 : 1);
+        const mine = focusTeam === t.id;
+        const r = u * 1.45 * big * (mine ? 1.15 : 1);
+        const post = byId.get(t.place)?.name;
         return (
           // The team glides to its new position instead of jumping there each second.
-          <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: "transform 1s linear" }}>
-            <title>{`${t.name}: ${free ? "free" : "on a case"}`}</title>
-            {me && following ? (
-              // You, as an arrow that points the way you are going. The map turns under it.
-              <g style={{ transform: `rotate(${-turn}deg)`, transition: "transform 1s linear" }}>
+          <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: `transform ${GLIDE} linear` }}
+            {...hint(mine ? `${t.name} (you)` : t.name, `${kind.label} · ${free ? "free" : `on case ${t.case}`}${post ? ` · post: ${post}` : ""}`)}>
+            {mine && following ? (
+              // You, as an arrow that points the way you are really moving. At a corner the arrow turns first,
+              // then the map swings round under it.
+              <g style={{ transform: `rotate(${heading ?? -turn}deg)`, transition: "transform 0.5s ease-out" }}>
                 <circle r={r * 1.9} fill={kind.hex} opacity={0.22} />
                 <path d={`M0,${-r * 1.5} L${r * 1.15},${r * 1.15} L0,${r * 0.55} L${-r * 1.15},${r * 1.15} Z`} fill="#fff" stroke={kind.hex} strokeWidth={r * 0.28} strokeLinejoin="round" />
               </g>
             ) : (
-              <g style={following ? { transform: `rotate(${-turn}deg)`, transition: "transform 1s linear" } : undefined}>
-                {me ? <rect x={-r * 1.5} y={-r * 1.5} width={r * 3} height={r * 3} rx={r * 0.7} fill="none" stroke={kind.hex} strokeWidth={r * 0.2} /> : null}
+              <g style={following ? { transform: `rotate(${-turn}deg)`, transition: `transform ${GLIDE} linear` } : undefined}>
+                {mine ? <rect x={-r * 1.5} y={-r * 1.5} width={r * 3} height={r * 3} rx={r * 0.7} fill="none" stroke={kind.hex} strokeWidth={r * 0.2} /> : null}
                 <rect x={-r} y={-r} width={r * 2} height={r * 2} rx={r * 0.45} fill={free ? kind.hex : "#fff"} stroke={free ? "#fff" : kind.hex} strokeWidth={r * 0.18} />
                 <kind.Icon x={-r * 0.62} y={-r * 0.62} width={r * 1.24} height={r * 1.24} color={free ? "#fff" : kind.hex} strokeWidth={2.6} />
               </g>
@@ -587,8 +640,8 @@ export function SiteMap({
         const picked = selectedCase === k.id;
         const KindIcon = KIND[k.kind].Icon;
         return (
-          <g key={k.id} onClick={onSelectCase ? () => { if (!dragged.current) onSelectCase(k.id); } : undefined} style={{ cursor: onSelectCase ? "pointer" : "default", ...keepUp(k.x, k.y) }}>
-            <title>{`${k.id}: ${KIND[k.kind].short}`}</title>
+          <g key={k.id} onClick={onSelectCase ? () => { if (!dragged.current) onSelectCase(k.id); } : undefined} style={{ cursor: onSelectCase ? "pointer" : "default", ...keepUp(k.x, k.y) }}
+            {...hint(KIND[k.kind].short, `${byId.get(k.place)?.name ?? k.place} · ${STATUS[k.status]}${k.team ? ` · ${state?.teams.find((t) => t.id === k.team)?.name ?? k.team}` : ""}`)}>
             {k.status !== "with_person"
               ? [0, 0.9].map((delay) => (
                   <circle key={delay} cx={k.x} cy={k.y} r={r} fill={hex} opacity={0}>
@@ -611,6 +664,14 @@ export function SiteMap({
         );
       })}
     </svg>
+    </div>
+
+      {tip ? (
+        <div style={{ position: "absolute", left: Math.min(tip.x + 14, Math.max(0, size.w - 230)), top: Math.max(4, tip.y - 54), maxWidth: 220, pointerEvents: "none", zIndex: 5, background: "#171b26", color: "#fff", borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: 1.3, boxShadow: "0 0 0 1px rgba(255,255,255,0.15)" }}>
+          <div style={{ fontWeight: 700 }}>{tip.title}</div>
+          {tip.more ? <div style={{ opacity: 0.8 }}>{tip.more}</div> : null}
+        </div>
+      ) : null}
 
       {/* Zoom buttons. A wheel, a pinch and a drag work too. */}
       {!following ? (
