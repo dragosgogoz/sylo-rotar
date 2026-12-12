@@ -18,15 +18,15 @@
 ## Two sessions
 
 - Requests between the two sessions go through GitHub issues with the label `for-rotar` or `for-cretzu`. An issue is a request, not an order.
-- Folder ownership (from `docs/PLAN.md`; plain code is Rotar's, screens and AI are Cretzu's). No file has two owners.
+- Folder ownership: the backend is Rotar's; the screens, the festival schematic and the AI are Cretzu's. No file has two owners. Each side's working sheet is `docs/BACKEND.md` or `docs/FRONTEND.md`; both end with the same contract.
 
 | Owner | Folders |
 |---|---|
-| **Rotar** | `lib/` except `lib/ai/` (site, crowd, route, cases and teams), `app/api/`, `data/`, all tests |
-| **Cretzu** | `app/` except `app/api/` (fan page, hub screen, team page, the map drawing), `components/`, `lib/ai/` |
+| **Rotar** | `lib/` except `lib/ai/` (shapes, site check, crowd, route, cases and teams), `app/api/`, `app/control/` (the bare control page for the crowd), `data/` except `data/site.json`, all tests |
+| **Cretzu** | `app/` except `app/api/` and `app/control/` (fan page, hub screen, team page, the map drawing), `components/`, `lib/ai/`, `data/site.json` (the festival schematic) |
 
-- Shared files (`package.json` and its lock file, the shared data shapes, config files): change them in a branch that holds only that change, merge it at once, and tell the other side to pull.
-- The first 30 minutes are on one Mac only (Rotar): the empty app, the site file and the shapes. Parallel work starts after that is merged.
+- Shared files (`package.json` and its lock file, the contract at the end of `docs/FRONTEND.md` and `docs/BACKEND.md`, config files): change them in a branch that holds only that change, merge it at once, and tell the other side to pull.
+- The skeleton is built on one Mac only (Rotar): the empty app, the shapes in `lib/shapes.ts`, and every address in the contract answering with fixed example data. Parallel work starts after that is merged.
 
 ## Stack
 
