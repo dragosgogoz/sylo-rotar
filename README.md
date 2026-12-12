@@ -3,6 +3,8 @@
 A second take on **Sylo** for HackStage 2026 (12–13 December 2026), started from zero.
 **Rotar orchestrates this repo.** Cretzu helps when asked.
 
-The idea: _to be written by Rotar (one paragraph: who it is for, what it does, what the demo shows)._
+**The idea:** a help line for a festival crowd. A fan in trouble scans the code on their wristband and taps one button. The nearest medic or security team gets the case on their phone with the fastest way through the crowd, and the fan's phone blinks in the case's colour so the team can find them. The demo shows a juror asking for help, a second juror as the medic, and the route changing as a simulated crowd fills the arena.
+
+The full plan, the data shapes and the time plan are in `docs/PLAN.md`.
 
 Sister repo: `dragosgogoz/hackstage-2026` (the first product). Nothing is shared between the two at run time.
