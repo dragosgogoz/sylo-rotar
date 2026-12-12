@@ -82,6 +82,14 @@ export type Case = {
   assigned_at: string | null;
   with_person_at: string | null;
   closed_at: string | null;
+  /** The code of the wristband that called, if the page was opened from one. A code, never a name. */
+  wristband: string | null;
+  /** True when this wristband's earlier calls were closed as false alarms. */
+  flagged: boolean;
+  /** The match code shown on the caller's screen and the team's: the colour's letter and the case number, "G-14". */
+  code: string;
+  /** Opens the beacon page for this case on a friend's phone. Not a secret from the hub or the team. */
+  beacon_key: string;
 };
 
 export type Team = {
@@ -115,12 +123,27 @@ export type NewCase = {
   x?: number;
   y?: number;
   place?: string;
+  /** The wristband's code, from the QR on it. */
+  wristband?: string;
+  /** A short line from the caller ("I lost someone"). */
+  note?: string;
 };
 
 export type FanView = {
   case: Case;
   team_name: string | null;
   message: string;
+  /** Friends' phones showing this case's beacon in the last ten seconds. */
+  friends: number;
+};
+
+/** All a friend's phone is told about a case: enough to blink, nothing about the person. */
+export type BeaconView = {
+  colour: Colour;
+  code: string;
+  status: CaseStatus;
+  team_kind: TeamKind | null;
+  blink: boolean;
 };
 
 export type Route = {
