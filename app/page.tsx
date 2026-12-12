@@ -8,6 +8,7 @@
 //
 // This page never asks for /api/state: that answer holds everyone's calls.
 
+import { Logo } from "@/components/brand/logo";
 import { useEffect, useState } from "react";
 import { Check, ChevronLeft, Flashlight, Maximize2, Phone, ShieldCheck, Users, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -464,7 +465,7 @@ function Shell({ children }: { children?: React.ReactNode }) {
     <div className="min-h-dvh bg-[#0b0e14] text-white">
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-8 pt-6">
         <div className="mb-5 flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-lg bg-[#e23d14] text-lg font-bold">S</span>
+          <Logo className="size-8 rounded-lg" />
           <span className="font-semibold">Sylo Help</span>
         </div>
         {children}

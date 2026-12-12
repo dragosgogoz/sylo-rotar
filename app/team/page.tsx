@@ -2,6 +2,7 @@
 
 // The responder's first page: pick which team this phone is.
 
+import { Logo } from "@/components/brand/logo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Site, State, TeamKind } from "@/lib/shapes";
@@ -30,7 +31,7 @@ export default function Teams() {
       <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 size-[520px] -translate-x-1/2 rounded-full bg-[#e23d14]/[0.12] blur-3xl" />
       <main className="relative mx-auto w-full max-w-md px-4 pb-10 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <div className={`mb-7 inline-flex items-center gap-2.5 rounded-full py-1.5 pl-1.5 pr-4 ${GLASS}`}>
-          <span className="grid size-8 place-items-center rounded-full bg-[#e23d14] text-base font-bold">S</span>
+          <Logo className="size-8 rounded-full" />
           <span className="text-sm font-semibold">Sylo Responder</span>
         </div>
         <h1 className="text-[28px] font-bold leading-tight tracking-tight">Which team are you?</h1>

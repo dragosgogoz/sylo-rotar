@@ -5,6 +5,7 @@
 // same words and the same match code while the team is on its way, and
 // nothing else about the call.
 
+import { Logo } from "@/components/brand/logo";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Flashlight } from "lucide-react";
@@ -67,7 +68,7 @@ function Quiet({ title, children }: { title?: string; children: React.ReactNode 
     <div className="min-h-dvh bg-[#0b0e14] text-white">
       <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-8 pt-6">
         <div className="mb-5 flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-lg bg-[#e23d14] text-lg font-bold">S</span>
+          <Logo className="size-8 rounded-lg" />
           <span className="font-semibold">Sylo Beacon</span>
         </div>
         {title ? <p className="mt-10 text-2xl font-bold leading-snug">{title}</p> : null}

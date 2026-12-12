@@ -6,6 +6,7 @@
 // when there are any), and a dock (bottom centre) that opens teams, warnings,
 // layers, the participant code and the test tools.
 
+import { Logo } from "@/components/brand/logo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
@@ -388,7 +389,7 @@ export default function Hub() {
 
       {/* Who we are */}
       <div className={`absolute left-4 top-4 z-20 flex h-11 items-center gap-3 rounded-2xl pl-2 pr-3.5 ${GLASS}`}>
-        <span className="grid size-7 place-items-center rounded-lg bg-[#e23d14] text-sm font-semibold text-white">S</span>
+        <Logo className="size-7 rounded-lg" />
         <span className="whitespace-nowrap text-sm font-medium tracking-tight">Sylo Control</span>
         <span className="h-4 w-px bg-white/10" />
         <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#aab3c5]">

@@ -6,7 +6,8 @@
 // pauses animations still shows the whole page.
 // It never stands between a person and help: "I need help now" skips it.
 
-import { Check, Hand, MapPin, PlusSquare, Share, ShieldCheck, Smartphone } from "lucide-react";
+import { useState } from "react";
+import { Check, Hand, MapPin, PlusSquare, ScanLine, Share, ShieldCheck, Smartphone } from "lucide-react";
 import { useInstall } from "@/components/participant/home-hint";
 
 /** "BP-7K2M-91" is shown as "BP-••••-91": enough to recognise, not enough to copy. */
@@ -23,8 +24,52 @@ const POINTS = [
   { Icon: Smartphone, words: "Your screen shows a colour, so the team finds you in the crowd." },
 ];
 
+/**
+ * Before the link: the person checks that the code on the screen is the one
+ * printed on their own wristband. Someone who scanned another person's
+ * wristband to help them goes straight to the buttons, and the call then
+ * belongs to that wristband.
+ */
+function ConfirmWristband({ code, onMine, onHelp }: { code: string; onMine: () => void; onHelp: () => void }) {
+  const [notMine, setNotMine] = useState(false);
+  const ending = code.split("-").pop() ?? code.slice(-2);
+  return (
+    <div className="flex min-h-[calc(100dvh-7.5rem)] flex-col">
+      <div className="flex flex-col items-center pt-6 text-center">
+        <span className="grid size-16 place-items-center rounded-full bg-[#1c2230] ring-1 ring-[#2f3850]">
+          <ScanLine className="size-8" aria-hidden />
+        </span>
+        <h1 className="mt-4 text-2xl font-bold leading-tight">{notMine ? "Not your wristband" : "Is this your wristband?"}</h1>
+        <p className="mt-3 rounded-full bg-[#141a26] px-4 py-1.5 font-mono text-lg font-semibold tracking-wider ring-1 ring-[#2f3850]">{maskWristband(code)}</p>
+        {notMine ? (
+          <p className="mt-4 leading-relaxed text-[#cfd6e4]">
+            To link your own phone, scan the code on your own wristband. If you scanned this one to help the person wearing it, go on: the call will be made for them.
+          </p>
+        ) : (
+          <p className="mt-4 leading-relaxed text-[#cfd6e4]">
+            Look at the code printed on your wristband. It should end in <span className="font-mono font-semibold text-white">{ending}</span>.
+          </p>
+        )}
+      </div>
+      <div className="mt-auto pb-2 pt-6">
+        {notMine ? (
+          <button onClick={onHelp} className="min-h-[56px] w-full rounded-2xl bg-white text-lg font-bold text-black active:scale-[0.99]">Get help for this person</button>
+        ) : (
+          <>
+            <button onClick={onMine} className="min-h-[56px] w-full rounded-2xl bg-white text-lg font-bold text-black active:scale-[0.99]">Yes, this is mine</button>
+            <button onClick={() => setNotMine(true)} className="mt-2 min-h-[52px] w-full rounded-2xl bg-[#1c2230] text-base font-semibold text-white ring-1 ring-[#3b4664]">No, it is someone else&apos;s</button>
+          </>
+        )}
+        <button onClick={onHelp} className="mt-2 min-h-[48px] w-full text-[15px] font-semibold text-[#ff8a66] underline underline-offset-4">I need help now</button>
+      </div>
+    </div>
+  );
+}
+
 export function WristbandLinked({ code, changed, onContinue, onHelp }: { code: string; changed: boolean; onContinue: () => void; onHelp: () => void }) {
   const { standalone, apple, install, installed } = useInstall();
+  const [confirmed, setConfirmed] = useState(false);
+  if (!confirmed) return <ConfirmWristband code={code} onMine={() => setConfirmed(true)} onHelp={onHelp} />;
 
   return (
     <div className="flex min-h-[calc(100dvh-7.5rem)] flex-col">

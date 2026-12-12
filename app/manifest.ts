@@ -15,10 +15,11 @@ export default function manifest(): MetadataRoute.Manifest {
     orientation: "portrait",
     background_color: "#0b0e14",
     theme_color: "#0b0e14",
+    // The logo has its own dark ground and wide margins, so it also serves as the maskable icon.
     icons: [
-      { src: "/icons/192", sizes: "192x192", type: "image/png" },
-      { src: "/icons/512", sizes: "512x512", type: "image/png" },
-      { src: "/icons/512-maskable", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/brand/sylo-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/brand/sylo-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/brand/sylo-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }
