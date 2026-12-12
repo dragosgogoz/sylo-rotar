@@ -55,7 +55,7 @@ The stage ids matter to the backend: its schedule says which stage each set is o
 ### The map drawing
 
 - Fetch `GET /api/site` once. Draw places as rectangles and paths as lines from centre to centre. Show the three kinds of path differently.
-- Every second, from `GET /api/state`: colour each place by `level[place.id]` (1 open ground to 5 packed), draw the `dots`, the `teams` and a pin for each case in the case's `colour`.
+- Every second, from `GET /api/state`: colour each place by `level[place.id]` (1 open ground to 5 packed), draw the `crowd` (heat from far, people from near: `components/map/CrowdCanvas.tsx`), the `teams` and a pin for each case in the case's `colour`.
 - When a case is selected, draw its route from `points` in `GET /api/cases/<id>/route`, and mark the `entry`.
 - Draw `warnings` on their place.
 - Use the site's `width` and `height` as the SVG view box, so metres are the drawing's own units and nothing needs converting.
@@ -228,8 +228,13 @@ type State = {
   now: string
   cases: Case[]                    // every case that is not closed, and those closed in the last 10 minutes
   teams: Team[]
-  dots: { x: number; y: number }[] // the simulated crowd
-  people_per_dot: number
+  crowd: {                         // the simulated crowd: the people on each square of the ground
+    cell: number                   // metres per square (10)
+    cols: number
+    rows: number
+    people: string                 // square by square, row after row, packed: see lib/pack.ts (unpackPeople)
+    total: number                  // everyone on the site now
+  }
   level: { [placeId: string]: 1 | 2 | 3 | 4 | 5 }
   warnings: { place: string; level: number; reports: number; since: string }[]
 }
@@ -270,7 +275,7 @@ type SimAction =
 How `POST /api/cases` finds the person, in this order:
 
 1. `x` and `y` are given: the person is there, and `place` is the place that holds that point.
-2. Only `place` is given: the backend puts the person on one of the crowd dots in that place.
+2. Only `place` is given: the backend puts the person on a spot in that place where the crowd stands.
 3. Neither is given: the backend uses the caller zone set on the control page. This is the demo case.
 
 One phone holds one case at a time. If `device` already has a case that is not closed, `POST /api/cases` answers with that case and makes no new one.
@@ -300,8 +305,7 @@ What is not allowed (409): assigning a case that is not `open`; assigning a team
     { "id": "medic-3", "name": "Medic 3", "kind": "medic", "x": 910, "y": 257,
       "place": "medical-post-east", "status": "busy", "case": "c-007" }
   ],
-  "dots": [{ "x": 601, "y": 62 }, { "x": 598, "y": 71 }],
-  "people_per_dot": 100,
+  "crowd": { "cell": 10, "cols": 110, "rows": 100, "people": ".AbAMAO.B3Ck", "total": 60000 },
   "level": { "main-arena-front-right": 5, "central-plaza": 3, "medical-post-east": 1 },
   "warnings": [
     { "place": "main-arena-front-right", "level": 5, "reports": 3, "since": "2026-12-12T17:40:02Z" }

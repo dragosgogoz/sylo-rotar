@@ -27,7 +27,7 @@ Not ours: every other page, `components/`, `lib/ai/`, and **`data/site.json`**. 
 1. **The skeleton, on one Mac, before anything else.** The empty Next.js app, `lib/shapes.ts`, and every address in the contract answering with the fixed examples from the contract. Push and merge it, and tell Dragoș to pull. This is what lets the two sides work at the same time.
 2. **The placeholder site and the site check.** About eight places with one arena split in two, one service road round it, one medical post. `lib/site.ts` reads `data/site.json` if it exists and `data/site.placeholder.json` if not, runs the five checks, and stops with a clear sentence when one fails.
 3. **Cases and teams.** The steps and the 409 rules, the table from button to team and urgency, one case per device, colours. Real answers replace the examples for the case addresses.
-4. **The crowd.** Dots that walk to targets along the public paths, one step a second; `POST /api/sim`; `dots` and `level` in the state.
+4. **The crowd.** The people on each 10 m square of the ground, moved one step a second; `POST /api/sim`; `crowd` and `level` in the state.
 5. **The route.** Minutes per path, the search, the last leg, the nearest free team, `changed_because`.
 6. **Join**, with the run at the end of the contract, on Dragoș's site file.
 
@@ -38,8 +38,8 @@ Steps 3, 4 and 5 are tested on small sites written inside the tests, so none of 
 ### The crowd level
 
 ```
-people in a place = dots inside it × people_per_dot
-level             = people ÷ area, read from the table
+people in a place = the people on its public squares
+level             = people ÷ the area of those squares, read from the table
 ```
 
 | Level | People per m² |
@@ -50,9 +50,8 @@ level             = people ÷ area, read from the table
 | 4 | 2 to 4 |
 | 5 | over 4 |
 
-- For 150,000 people, start with **1,500 dots of 100 people each**. That is about 30 KB in each state answer, once a second, which a phone handles.
-- With 100 people to a dot, one dot on a 20 × 20 m place reads as level 1 and twenty read as level 5, so small places jump about. The schematic keeps public places at least 30 × 30 m. If levels still flicker, average each place over the last five seconds.
-- If a place has no dots because the simulation is off, fall back to the schedule: the expected crowd of the set that is on, shared over that stage's arena zones.
+- The crowd is a count of people on each square of the walkable ground (11,000 squares of 10 m), about 10 KB in each state answer, once a second.
+- Each place's level is averaged over the last five seconds, so it does not flicker.
 - A place at level 5 raises a warning. Three `tight` cases from one place within five minutes raise one too, with the count in `reports`.
 
 ### The speeds
@@ -78,7 +77,7 @@ Built in `lib/route.ts`, over the site's walkable ground (`Site.walkable`), not 
 
 1. The team and the person are each put on their square. A point on blocked ground moves to the nearest open square.
 2. One search (Dijkstra, minutes as the cost) from the person's square over every open square, in eight directions. A step costs half its length at each of its two squares' speeds. A diagonal step may not cut the corner of blocked ground.
-3. A square's speed: staff ground is always 80; public ground takes the table's speed for the level of the place that holds the square (level 1 if no place holds it); an emergency lane is one level better.
+3. A square's speed: staff ground is always 80; public ground takes the table's speed for the people standing on that square itself (the level its own people per m² would give), so the way goes round a dense patch because it is faster; an emergency lane is one level better. A team walks at the speed of the square it is on.
 4. `stops` are the places the way passes through, each once. `entry` is the last one before the person's zone, `metres_in` the length of the way inside that zone, `minutes` the total.
 5. `points` is the team's position, each corner of the way, then the person's position.
 6. Worked out again every five seconds for each assigned case. The way in use is kept, with its minutes brought up to date, unless the best way now takes under 80% of its time. On a change, `changed_because` is set for ten seconds: it names the place on the old way whose level rose most, and what the new way goes through.
@@ -115,28 +114,30 @@ In the demo nobody walks. After the draft, if there is time: the server moves an
 
 ### The simulated crowd
 
-As built in `lib/crowd.ts`. It is a picture of a crowd for the demo, not a model of real crowd movement: dots do not slow down or push each other.
+As built in `lib/crowd.ts`. People are not followed one by one: each square of the ground holds a number of people, and once a second some of them step to a neighbouring square.
 
-- Each dot has a target place and walks toward it along `public` and `emergency` paths, never `service`, with some randomness. Inside an arena it spreads out, denser toward the stage.
-- A quarter of the dots are on the site at the start. The rest wait outside and are not shown or counted; they walk in through an `entrance` when a set needs them.
-- A dot crosses the whole site in about 60 steps, far faster than a person, so an arena fills in under a minute.
-- `set_starts`: takes the stage's next set from the schedule. Dots for its expected crowd head for that stage's arena zones, ring by ring from the stage outward: the zones joined to the stage fill to 5 people per m², the next ring to 3, then 1.5. People already on the site go first, then arrivals.
-- `set_ends`: half of that crowd spreads over the site, half walks to an entrance and leaves.
-- `surge`: the dots nearest the named place press into it until it is packed, and stay about 90 steps.
-- `caller_zone`: remember the place; a case that arrives with no location is put on a dot there.
+- Most people stand. Every ten seconds a share of those standing set off on a trip: to the nearest food, to water and toilets, to a stage's field, or for a stroll. They stop there and stand again, so clusters form at those places.
+- A walker takes the shortest way over public ground (`.` and `e` squares, never `s` or `#`), counting ground with a crowd on it as longer, so flows squeeze at narrow passages and partly go round a jam.
+- Walking slows as the square ahead fills, and nobody steps onto a full square: 5.5 people per m².
+- Walkers move about eight times faster than real people, so an arena fills in a few minutes.
+- Four in ten of the 150,000 are on the site at the start. The rest are outside; they come in through the `entrance` places, in waves, when a set needs them.
+- `set_starts`: takes the stage's next set from the schedule. Its expected crowd makes for the front row of that stage: people on the site first, arrivals after. They press forward until it is too tight for them, so the front fills first and is the densest, and the back stays looser.
+- `set_ends`: the crowd sets off for food, water or another stage. A tenth goes home through the entrances; after the stage's last set of the night, half.
+- `surge`: the people nearest the named place press into it until it is packed, and stay about 150 steps. If the site does not hold enough people for a large place, more come in.
+- `caller_zone`: remember the place; a case that arrives with no location is put where the crowd stands there.
 - `reset`: the starting crowd, no cases, every team free at its post.
 - One step a second, on the server, so every screen sees the same crowd. The crowd is stepped when `GET /api/state` is asked for, by the seconds since the last time (20 steps at most), so it stands still while no screen is open.
 
 ### The state file
 
-Cases, teams and the log are saved to one JSON file after each change, and read back at start. The dots are not saved. The file is in `.gitignore`.
+Cases, teams and the log are saved to one JSON file after each change, and read back at start. The crowd is not saved. The file is in `.gitignore`.
 
 ## Tests
 
 With fixed small sites and fixed crowds, so the answers are known in advance:
 
 - The site check: one failing file for each of the five rules.
-- Level: a known count of dots in a known area gives the expected level, at each edge of the table.
+- Level: a known count of people in a known area gives the expected level, at each edge of the table.
 - Route: on an empty site the shortest way wins; with the arena at level 5 the service road wins; the entry changes when the person moves to the other side of the zone.
 - Cases: each allowed step, each 409, one case per device, the colour round.
 - Nearest team: the closer team in metres loses when its way is packed.
@@ -276,8 +277,13 @@ type State = {
   now: string
   cases: Case[]                    // every case that is not closed, and those closed in the last 10 minutes
   teams: Team[]
-  dots: { x: number; y: number }[] // the simulated crowd
-  people_per_dot: number
+  crowd: {                         // the simulated crowd: the people on each square of the ground
+    cell: number                   // metres per square (10)
+    cols: number
+    rows: number
+    people: string                 // square by square, row after row, packed: see lib/pack.ts (unpackPeople)
+    total: number                  // everyone on the site now
+  }
   level: { [placeId: string]: 1 | 2 | 3 | 4 | 5 }
   warnings: { place: string; level: number; reports: number; since: string }[]
 }
@@ -318,7 +324,7 @@ type SimAction =
 How `POST /api/cases` finds the person, in this order:
 
 1. `x` and `y` are given: the person is there, and `place` is the place that holds that point.
-2. Only `place` is given: the backend puts the person on one of the crowd dots in that place.
+2. Only `place` is given: the backend puts the person on a spot in that place where the crowd stands.
 3. Neither is given: the backend uses the caller zone set on the control page. This is the demo case.
 
 One phone holds one case at a time. If `device` already has a case that is not closed, `POST /api/cases` answers with that case and makes no new one.
@@ -348,8 +354,7 @@ What is not allowed (409): assigning a case that is not `open`; assigning a team
     { "id": "medic-3", "name": "Medic 3", "kind": "medic", "x": 910, "y": 257,
       "place": "medical-post-east", "status": "busy", "case": "c-007" }
   ],
-  "dots": [{ "x": 601, "y": 62 }, { "x": 598, "y": 71 }],
-  "people_per_dot": 100,
+  "crowd": { "cell": 10, "cols": 110, "rows": 100, "people": ".AbAMAO.B3Ck", "total": 60000 },
   "level": { "main-arena-front-right": 5, "central-plaza": 3, "medical-post-east": 1 },
   "warnings": [
     { "place": "main-arena-front-right", "level": 5, "reports": 3, "since": "2026-12-12T17:40:02Z" }

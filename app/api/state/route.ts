@@ -1,6 +1,6 @@
 import { refreshSuggestions, visibleCases } from "@/lib/cases";
 import { cameraViews } from "@/lib/ai/cameras";
-import { visibleDots } from "@/lib/crowd";
+import { crowdState } from "@/lib/crowd";
 import type { State } from "@/lib/shapes";
 import { book, crowd, levelsNow, moveTeams, tools, warned, watch } from "@/lib/store";
 import { warningsNow } from "@/lib/warnings";
@@ -18,8 +18,7 @@ export async function GET() {
     now: t.now().toISOString(),
     cases: visibleCases(b, t),
     teams: b.teams,
-    dots: visibleDots(c),
-    people_per_dot: c.people_per_dot,
+    crowd: crowdState(c),
     level,
     warnings: warningsNow(b, level, warned(), t.now()),
     cameras: cameraViews(watch(), Date.now()),

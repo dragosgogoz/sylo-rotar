@@ -23,7 +23,6 @@ import { CameraTiles, CameraWatcher, LEVEL_NAME } from "@/components/hub/Cameras
 import { ago, COLOUR_HEX, KIND, minutesText, STATUS, TEAM, URGENCY } from "@/components/labels";
 
 /** How many dots the admin map draws for each dot the backend sends: 1,500 × 67 is about 100,000 on screen. */
-const DOTS_PER = 67;
 
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 
@@ -379,7 +378,7 @@ export default function Hub() {
             inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide} cameraPlaces={cameraPlaces}
             onSelectCase={armed ? undefined : (id) => pickCase(picked === id ? null : id)}
             onSelectTeam={armed ? undefined : (id) => { setPicked(null); setPickedTeam(pickedTeam === id ? null : id); }}
-            onPickPoint={testKind ? testCallAt : packing ? packAt : undefined} dotsPer={DOTS_PER} className="h-full w-full" />
+            onPickPoint={testKind ? testCallAt : packing ? packAt : undefined} className="h-full w-full" />
         ) : (
           <div className="grid h-full place-items-center text-sm text-[#7b869c]">Loading the site</div>
         )}
@@ -451,7 +450,7 @@ export default function Hub() {
 
       {/* Legend */}
       <div className="absolute bottom-4 left-4 z-20">
-        {legend ? <Legend perDot={(state?.people_per_dot ?? 100) / DOTS_PER} /> : null}
+        {legend ? <Legend onSite={state?.crowd?.total ?? null} /> : null}
         <button onClick={() => setLegend(!legend)} aria-expanded={legend}
           className={`flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] text-[#aab3c5] transition-colors hover:text-white ${GLASS}`}>
           <span className="flex">
@@ -588,7 +587,7 @@ export default function Hub() {
 
                   {dock === "layers" ? (
                     <div className="space-y-1">
-                      {([["dots", "Crowd"], ["heat", "Crowd level colours"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"]] as const).map(([key, label]) => (
+                      {([["dots", "People (zoomed in)"], ["heat", "Crowd heat and counts"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"]] as const).map(([key, label]) => (
                         <label key={key} className="flex cursor-pointer items-center justify-between gap-6 rounded-lg px-1 py-2 text-sm hover:bg-white/5">
                           {label}
                           <Switch checked={!hide[key]} onCheckedChange={(on) => setHide({ ...hide, [key]: !on })} className="data-checked:bg-[#e23d14] data-unchecked:bg-white/15 [&>span]:!bg-white" />
@@ -809,7 +808,7 @@ function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose, rou
   );
 }
 
-function Legend({ perDot }: { perDot: number }) {
+function Legend({ onSite }: { onSite: number | null }) {
   return (
     <div className={`sylo-pop-in mb-2 w-60 space-y-2 rounded-2xl p-3.5 text-[13px] text-[#aab3c5] ${GLASS}`} style={{ transformOrigin: "bottom left" }}>
       <div>
@@ -823,7 +822,8 @@ function Legend({ perDot }: { perDot: number }) {
       <div className="flex items-center gap-2"><span className="h-3 w-4 border-t-[3px] border-[#ff5a1f] bg-[#0c111b]" /> Stage, front edge lit</div>
       <div className="flex items-center gap-2"><span className="mx-[3px] size-2.5 rounded-full border-2 border-[#a3afc6] bg-[#0c111b]" /> Sylo pole</div>
       <div className="flex items-center gap-2"><span className="grid h-3.5 w-6 shrink-0 place-items-center rounded-full bg-[#d92d20] text-[8px] font-bold leading-none text-white">M4</span> Team, by its callsign</div>
-      <div className="border-t border-white/10 pt-2 text-xs text-[#7b869c]">{perDot >= 3 ? `Each dot is ${Math.round(perDot)} people.` : "About 100,000 dots. The crowd is simulated."}</div>
+      <div className="flex items-center gap-2"><span className="flex h-4 items-center gap-1 rounded-full bg-[#0b0e14] px-1.5 text-[10px] font-semibold text-[#e8ebf2] ring-1 ring-white/15"><span className="size-1.5 rounded-full bg-[#e02424]" />≈ 12,400</span> People in a crowded patch</div>
+      <div className="border-t border-white/10 pt-2 text-xs text-[#7b869c]">{onSite === null ? "" : `${onSite.toLocaleString("en-US")} people on site. `}Zoom in to see them. The crowd is simulated.</div>
     </div>
   );
 }

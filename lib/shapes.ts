@@ -55,6 +55,18 @@ export type Walkable = {
   grid: string[];
 };
 
+/** The crowd as the screens get it. Squares are numbered row * cols + col, like the walkable ground. */
+export type CrowdState = {
+  /** Metres per square. */
+  cell: number;
+  cols: number;
+  rows: number;
+  /** The people on each square, packed: see lib/pack.ts. */
+  people: string;
+  /** Everyone on the site now. */
+  total: number;
+};
+
 export type CaseKind = "collapsed" | "hurt" | "unsafe" | "tight" | "lost" | "other";
 export type TeamKind = "medic" | "security" | "steward";
 export type Colour = "green" | "blue" | "magenta" | "orange";
@@ -111,8 +123,8 @@ export type State = {
   now: string;
   cases: Case[];
   teams: Team[];
-  dots: Point[];
-  people_per_dot: number;
+  /** The simulated crowd: how many people stand on each square of the ground. */
+  crowd: CrowdState;
   level: { [placeId: string]: Level };
   warnings: Warning[];
   /** The cameras and what the model last read from each. A reading in use has already set `level` for its places. */

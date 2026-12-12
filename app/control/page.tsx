@@ -1,7 +1,7 @@
 "use client";
 
 // The control page for the simulated crowd (Rotar). Plain on purpose: buttons
-// that send POST /api/sim, and a rough view of the crowd to check them by.
+// that send POST /api/sim, and the crowd level of each place to check them by.
 // The real map drawing is Cretzu's and lives in components/.
 
 import { useEffect, useState } from "react";
@@ -42,7 +42,7 @@ export default function Control() {
   return (
     <main className="mx-auto max-w-4xl p-6">
       <h1 className="text-xl font-semibold">Crowd control</h1>
-      <p className="mt-1 text-sm">The crowd is simulated. Each dot is {state?.people_per_dot ?? 100} people.</p>
+      <p className="mt-1 text-sm">The crowd is simulated: {(state?.crowd?.total ?? 0).toLocaleString("en-US")} people on site.</p>
 
       <section className="mt-4 flex flex-col gap-2">
         {stages.map((stage) => (
@@ -116,9 +116,6 @@ export default function Control() {
             </text>
           </g>
         ))}
-        {state?.dots.map((d, i) => (
-          <circle key={i} cx={d.x} cy={d.y} r={site.width / 500} fill="#263238" opacity={0.7} />
-        ))}
         {state?.teams.map((t) => (
           <circle key={t.id} cx={t.x} cy={t.y} r={site.width / 130} fill={t.status === "free" ? "#00897b" : "#6a1b9a"} />
         ))}
@@ -129,7 +126,7 @@ export default function Control() {
           ))}
       </svg>
       <p className="mt-2 text-sm">
-        On site: {state?.dots.length ?? 0} dots. Warnings:{" "}
+        Each place is coloured by its crowd level. Warnings:{" "}
         {state?.warnings.length ? state.warnings.map((w) => `${w.place} (level ${w.level}, ${w.reports} reports)`).join("; ") : "none"}.
         Blue lines are emergency lanes, dashed lines are service roads. Teal is a free team, purple a busy one.
       </p>

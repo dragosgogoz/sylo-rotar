@@ -1,14 +1,17 @@
 // The way from a team to a person.
 //
 // On a site with walkable ground, the way is searched square by square for the
-// lowest time, and the crowd's level slows each square. On a site without it
+// lowest time, and the crowd slows each square: by the people standing on that
+// square where the crowd is known square by square, and by the level of the
+// place that holds it otherwise. On a site without walkable ground
 // (the placeholder, the tests' small sites) the way is a straight line at
 // open-ground speed.
 //
 // Nothing here reads the clock, the crowd or a file: the store hands in the
 // levels and the time.
 
-import type { Case, Level, Place, Point, Route, Site, Team } from "./shapes.ts";
+import { levelOf } from "./density.ts";
+import type { Case, Level, Place, Point, Route, Site, Team, Walkable } from "./shapes.ts";
 import { area, contains } from "./site.ts";
 
 /** Metres a minute on open ground (level 1). */
@@ -23,6 +26,8 @@ export const CLEARLY_FASTER = 0.8;
 export const SAY_WHY_MS = 10_000;
 
 export type Levels = { [placeId: string]: Level };
+/** People per square metre on each square of the ground, when the crowd is known that finely. */
+export type Density = ArrayLike<number>;
 
 /** The walkable ground, made ready for searching. A square is numbered row * cols + col. */
 export type Ground = {
@@ -70,7 +75,12 @@ export function groundOf(site: Site): Ground | null {
 
 function makeGround(site: Site): Ground | null {
   const w = site.walkable;
-  if (!w || !(w.cell > 0) || !Number.isInteger(w.cols) || !Number.isInteger(w.rows)) return null;
+  return w ? groundFrom(site, w) : null;
+}
+
+/** A walkable layer made ready for searching, or null if it cannot be read. */
+export function groundFrom(site: Site, w: Walkable): Ground | null {
+  if (!(w.cell > 0) || !Number.isInteger(w.cols) || !Number.isInteger(w.rows)) return null;
   if (w.cols < 1 || w.rows < 1 || !Array.isArray(w.grid) || w.grid.length !== w.rows) return null;
   if (w.grid.some((row) => typeof row !== "string" || row.length !== w.cols)) return null;
 
@@ -121,7 +131,7 @@ export function squareOf(ground: Ground, p: Point): number {
 }
 
 /** Metres a minute on every square. 0 on blocked ground. */
-function speeds(ground: Ground, levels: Levels): Float64Array {
+function speeds(ground: Ground, levels: Levels, density?: Density | null): Float64Array {
   const out = new Float64Array(ground.kind.length);
   for (let square = 0; square < out.length; square++) {
     const kind = ground.kind[square];
@@ -131,7 +141,8 @@ function speeds(ground: Ground, levels: Levels): Float64Array {
       continue;
     }
     const held = ground.holder[square];
-    const level = held >= 0 ? (levels[ground.places[held].id] ?? 1) : 1;
+    // The people on the square itself, if they are known; the level of its place if not.
+    const level = density ? levelOf(density[square] ?? 0) : held >= 0 ? (levels[ground.places[held].id] ?? 1) : 1;
     // An emergency lane is one level better than its surroundings.
     out[square] = SPEED[kind === "e" ? Math.max(1, level - 1) : level] ?? OPEN_GROUND_SPEED;
   }
@@ -151,10 +162,10 @@ function stepMinutes(metres: number, speedA: number, speedB: number): number {
  * same in both directions, so one search from the person serves every team.
  * A diagonal step is not allowed past the corner of blocked ground.
  */
-export function fieldTo(ground: Ground, levels: Levels, goal: Point): Field {
+export function fieldTo(ground: Ground, levels: Levels, goal: Point, density?: Density | null): Field {
   const { cols, rows, cell } = ground;
   const size = cols * rows;
-  const speed = speeds(ground, levels);
+  const speed = speeds(ground, levels, density);
   const minutes = new Float64Array(size).fill(Infinity);
   const next = new Int32Array(size).fill(-1);
   const done = new Uint8Array(size);
@@ -251,8 +262,8 @@ function stepMetres(ground: Ground, a: number, b: number): number {
 }
 
 /** What a known way costs at the levels given. */
-export function minutesAlong(ground: Ground, levels: Levels, squares: number[]): number {
-  const speed = speeds(ground, levels);
+export function minutesAlong(ground: Ground, levels: Levels, squares: number[], density?: Density | null): number {
+  const speed = speeds(ground, levels, density);
   let total = 0;
   for (let i = 1; i < squares.length; i++) {
     total += stepMinutes(stepMetres(ground, squares[i - 1], squares[i]), speed[squares[i - 1]], speed[squares[i]]);
@@ -275,8 +286,9 @@ export function walkAlong(
   from: Point,
   minutes: number,
   person: Point,
+  density?: Density | null,
 ): { at: Point; squares: number[]; arrived: boolean } {
-  const speed = speeds(ground, levels);
+  const speed = speeds(ground, levels, density);
   const ahead = [...squares];
   let at = { x: from.x, y: from.y };
   let left = minutes;
@@ -352,7 +364,24 @@ function nameOf(ground: Ground, id: string): string {
 }
 
 /** One sentence for the team: what got worse on the old way, and what the new way uses. */
-function reason(ground: Ground, kept: Kept, levels: Levels, fresh: Route): string {
+function reason(ground: Ground, kept: Kept, levels: Levels, fresh: Route, density?: Density | null): string {
+  const via = fresh.stops.find((id) => !kept.route.stops.includes(id) && id !== fresh.zone);
+  const uses = via ? `The new way goes through ${nameOf(ground, via)}.` : "The new way goes round it.";
+  if (density) {
+    // The densest square of the old way, and the place that holds it.
+    let most = 0;
+    let where = -1;
+    for (const square of kept.squares) {
+      if (ground.kind[square] === "s" || ground.holder[square] < 0) continue;
+      const here = density[square] ?? 0;
+      if (here > most) {
+        most = here;
+        where = ground.holder[square];
+      }
+    }
+    if (where >= 0 && levelOf(most) >= 3) return `${ground.places[where].name} is now at level ${levelOf(most)}. ${uses}`;
+    return via ? `A faster way opened through ${nameOf(ground, via)}.` : "A faster way opened.";
+  }
   let worse: string | null = null;
   let rise = 0;
   for (const id of kept.route.stops) {
@@ -362,8 +391,6 @@ function reason(ground: Ground, kept: Kept, levels: Levels, fresh: Route): strin
       rise = up;
     }
   }
-  const via = fresh.stops.find((id) => !kept.route.stops.includes(id) && id !== fresh.zone);
-  const uses = via ? `The new way goes through ${nameOf(ground, via)}.` : "The new way goes round it.";
   if (worse) return `${nameOf(ground, worse)} is now at level ${levels[worse]}. ${uses}`;
   return via ? `A faster way opened through ${nameOf(ground, via)}.` : "A faster way opened.";
 }
@@ -381,8 +408,9 @@ export function keepOrChange(
   team: Team,
   c: Case,
   nowMs: number,
+  density?: Density | null,
 ): Kept {
-  const bestMinutes = minutesAlong(ground, levels, best);
+  const bestMinutes = minutesAlong(ground, levels, best, density);
   const sameEnds =
     kept !== null &&
     kept.route.team === team.id &&
@@ -392,10 +420,10 @@ export function keepOrChange(
     return { squares: best, levels: { ...levels }, route: describeWay(ground, best, bestMinutes, team, c), why_until: 0 };
   }
 
-  const keptMinutes = minutesAlong(ground, levels, kept.squares);
+  const keptMinutes = minutesAlong(ground, levels, kept.squares, density);
   if (bestMinutes < keptMinutes * CLEARLY_FASTER) {
     const route = describeWay(ground, best, bestMinutes, team, c);
-    route.changed_because = reason(ground, kept, levels, route);
+    route.changed_because = reason(ground, kept, levels, route, density);
     return { squares: best, levels: { ...levels }, route, why_until: nowMs + SAY_WHY_MS };
   }
 
@@ -429,17 +457,17 @@ export function straightRoute(team: Team, c: Case): Route {
 }
 
 /** Minutes for a team to reach a case at the levels given. */
-export function travelMinutes(site: Site, levels: Levels, team: Team, c: Case): number {
+export function travelMinutes(site: Site, levels: Levels, team: Team, c: Case, density?: Density | null): number {
   const ground = groundOf(site);
   if (!ground) return straightMinutes(team, c);
-  const minutes = minutesFrom(ground, fieldTo(ground, levels, c), team);
+  const minutes = minutesFrom(ground, fieldTo(ground, levels, c, density), team);
   return Number.isFinite(minutes) ? minutes : straightMinutes(team, c);
 }
 
 /** The way for a team to a case at the levels given, with no memory of an earlier way. */
-export function routeFor(site: Site, levels: Levels, team: Team, c: Case): Route {
+export function routeFor(site: Site, levels: Levels, team: Team, c: Case, density?: Density | null): Route {
   const ground = groundOf(site);
   if (!ground) return straightRoute(team, c);
-  const way = wayFrom(ground, fieldTo(ground, levels, c), team);
-  return way ? describeWay(ground, way, minutesAlong(ground, levels, way), team, c) : straightRoute(team, c);
+  const way = wayFrom(ground, fieldTo(ground, levels, c, density), team);
+  return way ? describeWay(ground, way, minutesAlong(ground, levels, way, density), team, c) : straightRoute(team, c);
 }
