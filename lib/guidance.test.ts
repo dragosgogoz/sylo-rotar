@@ -38,7 +38,7 @@ test("a way across the site is told place by place", () => {
   assert.match(steps[1].text, /^Cross West Plaza, 100 m/);
   // Walking east with the stage to the north: it is on the left.
   assert.match(steps[2].text, /^Go 100 m through Field West, Big Stage on your left\.$/);
-  assert.equal(steps[3].text, "Enter Field East from Field West, on its west side.");
+  assert.equal(steps[3].text, "Enter Field East on its west side.");
   assert.match(steps[4].text, /^The person is 60 m in, near its middle\. Big Stage is to your left\.$/);
 });
 
@@ -83,4 +83,47 @@ test("on the real site every step names a real place and the list stays short", 
     steps.map((s) => s.text).join(" | "),
   );
   for (const s of steps) if (s.place) assert.ok(real.places.some((p) => p.id === s.place));
+});
+
+test("each step says where along the way it starts, in order", () => {
+  const steps = guide(site, [
+    { x: 20, y: 100 },
+    { x: 300, y: 100 },
+  ]);
+  assert.deepEqual(
+    steps.map((s) => s.from),
+    [0, 25, 125, 200, 225],
+  );
+});
+
+test("a long first stretch over open ground says which way to head and toward what", () => {
+  const steps = guide(site, [
+    { x: 10, y: 150 },
+    { x: 300, y: 150 },
+    { x: 300, y: 100 },
+  ]);
+  assert.equal(steps[0].text, "Set off from beside Medical Post.");
+  assert.match(steps[1].text, /^Head east for \d+ m, toward Field East\.$/);
+  assert.equal(steps[1].kind, "go");
+  assert.equal(steps[steps.length - 1].kind, "arrive");
+});
+
+test("zones of one field walked one after another are told as one crossing", () => {
+  const field: Site = {
+    ...site,
+    places: [
+      ...site.places.filter((p) => !p.id.startsWith("field")),
+      { id: "big-arena-west", name: "Big Field West", type: "arena", x: 140, y: 60, width: 60, height: 80 },
+      { id: "big-arena-mid", name: "Big Field Middle", type: "arena", x: 200, y: 60, width: 60, height: 80 },
+      { id: "big-arena-east", name: "Big Field East", type: "arena", x: 260, y: 60, width: 60, height: 80 },
+      { id: "bar", name: "East Bar", type: "food", x: 320, y: 60, width: 60, height: 80 },
+    ],
+  };
+  const steps = guide(field, [
+    { x: 20, y: 100 },
+    { x: 360, y: 100 },
+  ]);
+  const cross = steps.filter((s) => /^Cross Big Field/.test(s.text));
+  assert.equal(cross.length, 1, steps.map((s) => s.text).join(" | "));
+  assert.match(cross[0].text, /^Cross Big Field for 1[789]0 m, from West to East\.$/);
 });
