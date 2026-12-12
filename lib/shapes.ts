@@ -107,6 +107,35 @@ export type State = {
   people_per_dot: number;
   level: { [placeId: string]: Level };
   warnings: Warning[];
+  /** The cameras and what the model last read from each. A reading in use has already set `level` for its places. */
+  cameras: CameraView[];
+};
+
+/** One camera, as the screens see it. The reading is an estimate from a vision model, not a head count. */
+export type CameraView = {
+  id: string;
+  name: string;
+  /** The places it watches. */
+  places: string[];
+  /** The clip that stands in for the live picture. */
+  clip: string;
+  /** Where the picture is from, in words for the screen. */
+  source: string;
+  /** A frame is being read now. */
+  busy: boolean;
+  /** Why the last frame could not be read, or null. */
+  error: string | null;
+  reading: {
+    level: Level;
+    people_per_m2: string;
+    confidence: "low" | "medium" | "high";
+    reason: string;
+    at: string;
+    /** How long the model took, in milliseconds. */
+    took_ms: number;
+    /** True while the reading is young enough to set the level of its places. */
+    in_use: boolean;
+  } | null;
 };
 
 export type NewCase = {

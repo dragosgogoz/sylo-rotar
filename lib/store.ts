@@ -9,7 +9,8 @@ import {
   type Field, type Kept, fieldTo, groundOf, keepOrChange, minutesAlong, minutesFrom, squareOf, straightMinutes, straightRoute, walkAlong, wayFrom,
   describeWay,
 } from "./route.ts";
-import type { Case, Route, Team } from "./shapes.ts";
+import { type Watch, newWatch, withCameras } from "./ai/cameras.ts";
+import type { Case, Level, Route, Team } from "./shapes.ts";
 import { centre, loadSite, usingPlaceholder } from "./site.ts";
 
 // Kept on globalThis so every address, and every reload in development, shares one Book and one Crowd.
@@ -20,6 +21,7 @@ const shelf = globalThis as {
   __syloWarned?: { [placeId: string]: string };
   __syloFields?: Map<number, { at: number; field: Field }>;
   __syloRoutes?: Map<string, Walk>;
+  __syloWatch?: Watch;
 };
 
 /** The crowd takes one step a second. After a long pause it does not try to catch up on all of it. */
@@ -61,6 +63,20 @@ export function crowd(): Crowd {
     shelf.__syloCrowdAt = now;
   }
   return shelf.__syloCrowd;
+}
+
+/** What the cameras last read. Kept in memory only. */
+export function watch(): Watch {
+  return (shelf.__syloWatch ??= newWatch());
+}
+
+/**
+ * The level of every place now. A camera's fresh reading comes first; where no
+ * camera is watching, the simulated crowd answers. Everything that needs a
+ * level (the map, the warnings, the routes) asks here.
+ */
+export function levelsNow(): { [placeId: string]: Level } {
+  return withCameras(crowdLevels(crowd()), watch(), Date.now());
 }
 
 /** When each warned place was first warned about. */
@@ -130,6 +146,7 @@ export function reset() {
   shelf.__syloWarned = {};
   shelf.__syloFields = new Map();
   shelf.__syloRoutes = new Map();
+  shelf.__syloWatch = newWatch();
   save();
 }
 
@@ -149,7 +166,7 @@ function fieldFor(c: Case, now: number): Field | null {
   const goal = squareOf(ground, c);
   const known = fields.get(goal);
   if (known) return known.field;
-  const field = fieldTo(ground, crowdLevels(crowd()), c);
+  const field = fieldTo(ground, levelsNow(), c);
   fields.set(goal, { at: now, field });
   return field;
 }
@@ -206,7 +223,7 @@ export function moveTeams() {
     }
     if (c.status !== "assigned" || !ground) continue;
 
-    const levels = crowdLevels(crowd());
+    const levels = levelsNow();
     let walk = routes.get(c.id);
     if (!walk || walk.kept.route.team !== team.id) {
       const best = wayFrom(ground, fieldTo(ground, levels, c), team);
@@ -234,7 +251,7 @@ export function routeOf(team: Team, c: Case): Route {
   const walk = (shelf.__syloRoutes ??= new Map()).get(c.id);
   if (!walk) return straightRoute(team, c);
   const now = Date.now();
-  const levels = crowdLevels(crowd());
+  const levels = levelsNow();
   if (now - walk.searched >= ROUTE_EVERY_MS) {
     let best = wayFrom(ground, fieldTo(ground, levels, c), team);
     // Past the middle of a step the team stands on the next square; both ways must start from the same one.
