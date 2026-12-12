@@ -67,7 +67,7 @@ export type CrowdState = {
   total: number;
 };
 
-export type CaseKind = "collapsed" | "hurt" | "unsafe" | "tight" | "lost" | "other";
+export type CaseKind = "collapsed" | "hurt" | "unsafe" | "danger" | "tight" | "lost" | "report" | "other";
 export type TeamKind = "medic" | "security" | "steward";
 export type Colour = "green" | "blue" | "magenta" | "orange";
 export type CaseStatus = "open" | "assigned" | "with_person" | "closed";
@@ -208,7 +208,7 @@ export type SimAction =
 
 export type ApiError = { error: string };
 
-export const CASE_KINDS: CaseKind[] = ["collapsed", "hurt", "unsafe", "tight", "lost", "other"];
+export const CASE_KINDS: CaseKind[] = ["collapsed", "hurt", "unsafe", "danger", "tight", "lost", "report", "other"];
 
 /** What each button means. The backend applies it; the frontend only sends the kind. */
 export const KIND_RULES: {
@@ -217,7 +217,11 @@ export const KIND_RULES: {
   collapsed: { team_kind: "medic", urgency: 1, blink: true },
   hurt: { team_kind: "medic", urgency: 2, blink: true },
   unsafe: { team_kind: "security", urgency: 2, blink: false },
+  // Fire, smoke, something fallen: security goes at once. No blinking screen: the caller should move away, not wait there.
+  danger: { team_kind: "security", urgency: 1, blink: false },
   tight: { team_kind: null, urgency: 3, blink: false },
   lost: { team_kind: "steward", urgency: 3, blink: true },
+  // Something seen (theft, dealing, a weapon): quietly to security, nothing on the caller's screen gives them away.
+  report: { team_kind: "security", urgency: 3, blink: false },
   other: { team_kind: null, urgency: 3, blink: false },
 };

@@ -39,6 +39,23 @@ const WAITING_LINES: { [K in CaseKind]?: string[] } = {
   tight: ["Move toward the edge of the crowd, away from the front of the stage."],
   lost: ["Stay where you are if it is safe. It is easier to find someone who is not moving."],
   unsafe: ["Stay near other people and in the light if you can."],
+  danger: ["Move away from it now, and take the people near you along.", "Do not go back for your things."],
+  report: ["Do not step in yourself. Security has your report and where you are."],
+};
+
+/** One more tap that tells the team what to expect. */
+const QUESTIONS: { [K in "lost" | "danger" | "report"]: { title: string; why: string; options: string[] } } = {
+  lost: { title: "Which one is it?", why: "So the steward knows who to look for.", options: ["I am lost", "I lost someone"] },
+  danger: {
+    title: "What do you see?",
+    why: "Security and the control room are told at once. If lives are in danger, also call 112.",
+    options: ["Fire or smoke", "Something fell or is about to fall", "A fence or barrier gave way", "Another danger"],
+  },
+  report: {
+    title: "What did you see?",
+    why: "It goes quietly to security. Nothing on your screen shows that you reported it.",
+    options: ["A fight", "Theft or pickpocketing", "Someone selling drugs", "A weapon", "Something else"],
+  },
 };
 
 function deviceId(): string {
@@ -79,7 +96,7 @@ export default function Participant() {
   const [sending, setSending] = useState<CaseKind | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // "I'm lost / I lost someone" asks one more thing before it sends.
-  const [askLost, setAskLost] = useState(false);
+  const [asking, setAsking] = useState<"lost" | "danger" | "report" | null>(null);
   // Test mode (the address ends in ?test): pick where the caller stands.
   const [testSite, setTestSite] = useState<SiteWithGround | null>(null);
   const [spot, setSpot] = useState<Point | null>(null);
@@ -127,7 +144,7 @@ export default function Participant() {
       setProblem(answer.error);
       return;
     }
-    setAskLost(false);
+    setAsking(null);
     localStorage.setItem(CASE_KEY, answer.data.id);
     setCaseId(answer.data.id);
   }
@@ -148,23 +165,21 @@ export default function Participant() {
     );
   }
 
-  if (!caseId && askLost) {
+  if (!caseId && asking) {
+    const q = QUESTIONS[asking];
     return (
       <Shell>
-        <button onClick={() => setAskLost(false)} className="-ml-1 flex min-h-[44px] items-center gap-1 text-[#aab3c5]">
+        <button onClick={() => setAsking(null)} className="-ml-1 flex min-h-[44px] items-center gap-1 text-[#aab3c5]">
           <ChevronLeft className="size-5" aria-hidden /> Back
         </button>
-        <h1 className="mt-2 text-2xl font-bold leading-tight">Which one is it?</h1>
-        <p className="mt-1 text-[#aab3c5]">So the steward knows who to look for.</p>
+        <h1 className="mt-2 text-2xl font-bold leading-tight">{q.title}</h1>
+        <p className="mt-1 text-[#aab3c5]">{q.why}</p>
         <div className="mt-5 flex flex-col gap-3">
-          {[
-            { words: "I am lost", note: "I am lost" },
-            { words: "I lost someone", note: "I lost someone" },
-          ].map((one) => (
+          {q.options.map((one) => ({ words: one, note: one })).map((one) => (
             <button
               key={one.note}
               disabled={sending !== null}
-              onClick={() => ask("lost", one.note)}
+              onClick={() => ask(asking, one.note)}
               className="min-h-[68px] rounded-2xl bg-[#1c2230] px-4 text-left text-lg font-semibold text-white ring-1 ring-[#2f3850] active:scale-[0.99] disabled:opacity-60"
             >
               {sending ? "Sending…" : one.words}
@@ -203,7 +218,7 @@ export default function Participant() {
               <button
                 key={kind}
                 disabled={sending !== null}
-                onClick={() => (kind === "lost" ? setAskLost(true) : ask(kind))}
+                onClick={() => (kind === "lost" || kind === "danger" || kind === "report" ? setAsking(kind) : ask(kind))}
                 className={`flex min-h-[68px] items-center gap-4 rounded-2xl px-4 text-left text-lg font-semibold active:scale-[0.99] disabled:opacity-60 ${
                   urgent ? "bg-[#e23d14] text-white" : "bg-[#1c2230] text-white ring-1 ring-[#2f3850]"
                 }`}

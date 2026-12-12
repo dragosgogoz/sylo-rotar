@@ -10,6 +10,8 @@ import {
   Search,
   Shield,
   ShieldAlert,
+  Flame,
+  Eye,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -19,8 +21,10 @@ export const KIND: { [K in CaseKind]: { button: string; short: string; Icon: Luc
   collapsed: { button: "Someone collapsed or can't breathe", short: "Collapsed / not breathing", Icon: HeartPulse },
   hurt: { button: "Someone is hurt or sick", short: "Hurt or sick", Icon: Bandage },
   unsafe: { button: "I feel unsafe", short: "Feels unsafe", Icon: ShieldAlert },
+  danger: { button: "Fire or danger", short: "Fire or danger", Icon: Flame },
   tight: { button: "It's too tight here", short: "Too tight here", Icon: Users },
   lost: { button: "I'm lost / I lost someone", short: "Lost / lost someone", Icon: Search },
+  report: { button: "Report something", short: "Report", Icon: Eye },
   other: { button: "Something else", short: "Something else", Icon: MessageCircle },
 };
 
