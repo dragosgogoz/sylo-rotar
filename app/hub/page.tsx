@@ -384,6 +384,7 @@ function Legend({ perDot }: { perDot: number }) {
       </span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#cdd5e3]" /> Staff only</span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#ffdcae]" /> Emergency lane</span>
+      <span className="flex items-center gap-1"><span className="inline-block size-2.5 rounded-full border-2 border-[#6b778c] bg-white" /> Sylo pole</span>
       <span>{perDot >= 3 ? `Each dot: ${Math.round(perDot)} people` : "About 100,000 dots"}</span>
     </div>
   );
