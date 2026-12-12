@@ -131,7 +131,7 @@ export function squareOf(ground: Ground, p: Point): number {
 }
 
 /** Metres a minute on every square. 0 on blocked ground. */
-function speeds(ground: Ground, levels: Levels, density?: Density | null): Float64Array {
+export function speeds(ground: Ground, levels: Levels, density?: Density | null): Float64Array {
   const out = new Float64Array(ground.kind.length);
   for (let square = 0; square < out.length; square++) {
     const kind = ground.kind[square];
@@ -319,6 +319,110 @@ export function walkAlong(
   return { at, squares: ahead, arrived: false };
 }
 
+/** True when the straight line from a to b stays on ground at least as fast as `floor`, and never clips blocked ground. */
+function clearLine(ground: Ground, speed: Float64Array, a: Point, b: Point, floor: number): boolean {
+  const gap = Math.hypot(b.x - a.x, b.y - a.y);
+  const n = Math.max(1, Math.ceil(gap / (ground.cell / 4)));
+  // Three lines side by side, so the way keeps a little room from a wall's corner.
+  const side = ground.cell * 0.2;
+  const nx = gap > 0 ? (-(b.y - a.y) / gap) * side : 0;
+  const ny = gap > 0 ? ((b.x - a.x) / gap) * side : 0;
+  for (let k = 0; k <= n; k++) {
+    const x = a.x + ((b.x - a.x) * k) / n;
+    const y = a.y + ((b.y - a.y) * k) / n;
+    for (const shift of [0, 1, -1]) {
+      const col = Math.floor((x + nx * shift) / ground.cell);
+      const row = Math.floor((y + ny * shift) / ground.cell);
+      if (col < 0 || row < 0 || col >= ground.cols || row >= ground.rows) return false;
+      const here = speed[row * ground.cols + col];
+      if (here === 0 || here < floor - 1e-9) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The line a person would walk for a way found square by square: from where
+ * the team stands, straight to the farthest square of the way it can reach
+ * without leaving ground as fast as the way's own, and so on to the person.
+ * The search only knows eight directions; this takes its zigzags out. A
+ * straight piece never crosses blocked ground, and never leaves a quiet lane
+ * for a denser crowd than the squares it replaces.
+ */
+export function pullLine(ground: Ground, speed: Float64Array, squares: number[], from: Point, person: Point): Point[] {
+  if (squares.length === 0) return [from, person];
+  const stops: Point[] = [{ x: from.x, y: from.y }];
+  for (let i = 1; i < squares.length; i++) stops.push(centreOf(ground, squares[i]));
+  // The slowest square met up to each stop, so a stretch's floor is quick to find.
+  const line: Point[] = [stops[0]];
+  let at = 0;
+  while (at < stops.length - 1) {
+    let reach = at + 1;
+    let floor = Math.min(speed[squares[at]] || Infinity, speed[squares[at + 1]] || Infinity);
+    let slowest = floor;
+    // Look no further than 40 squares ahead: enough for any straight run, and cheap.
+    for (let to = at + 2; to < Math.min(stops.length, at + 40); to++) {
+      slowest = Math.min(slowest, speed[squares[to]] || Infinity);
+      if (clearLine(ground, speed, stops[at], stops[to], slowest)) {
+        reach = to;
+        floor = slowest;
+      }
+    }
+    line.push(stops[reach]);
+    at = reach;
+  }
+  const last = line[line.length - 1];
+  if (Math.hypot(last.x - person.x, last.y - person.y) > 0.5) line.push({ x: person.x, y: person.y });
+  else line[line.length - 1] = { x: person.x, y: person.y };
+  return line;
+}
+
+/**
+ * A team walks along its line for some minutes, at the speed of the square
+ * under its feet. `line[0]` is where it stands. The answer is where it stands
+ * then and the line still ahead, starting with that spot.
+ */
+export function walkLine(ground: Ground, speed: Float64Array, line: Point[], minutes: number): { at: Point; line: Point[]; arrived: boolean } {
+  const ahead = line.map((p) => ({ x: p.x, y: p.y }));
+  let left = minutes;
+  while (ahead.length > 1) {
+    const at = ahead[0];
+    const target = ahead[1];
+    const gap = Math.hypot(target.x - at.x, target.y - at.y);
+    if (gap < 1e-6) {
+      ahead.shift();
+      continue;
+    }
+    if (left <= 1e-12) break;
+    const pace = speed[squareOf(ground, at)] || OPEN_GROUND_SPEED;
+    // A few metres at a time, so the pace follows the ground under the team.
+    const stretch = Math.min(gap, ground.cell / 2);
+    const reach = pace * left;
+    const go = Math.min(stretch, reach);
+    ahead[0] = { x: at.x + ((target.x - at.x) * go) / gap, y: at.y + ((target.y - at.y) * go) / gap };
+    left -= go / pace;
+    if (go >= gap - 1e-9) ahead.shift();
+    if (reach < stretch) break;
+  }
+  return { at: ahead[0], line: ahead, arrived: ahead.length <= 1 };
+}
+
+/** The squares of a way still ahead of a team that stands at `at`: from the square of the way nearest to it. */
+export function squaresAhead(ground: Ground, squares: number[], at: Point): number[] {
+  let best = 0;
+  let bestGap = Infinity;
+  // The team only ever moves forward, so the nearest square is among the first ones.
+  for (let i = 0; i < Math.min(squares.length, 60); i++) {
+    const c = centreOf(ground, squares[i]);
+    const gap = Math.hypot(c.x - at.x, c.y - at.y);
+    if (gap < bestGap) {
+      best = i;
+      bestGap = gap;
+    }
+  }
+  return best === 0 ? squares : squares.slice(best);
+}
+
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
@@ -414,7 +518,6 @@ export function keepOrChange(
   const sameEnds =
     kept !== null &&
     kept.route.team === team.id &&
-    kept.squares[0] === best[0] &&
     kept.squares[kept.squares.length - 1] === best[best.length - 1];
   if (!kept || !sameEnds) {
     return { squares: best, levels: { ...levels }, route: describeWay(ground, best, bestMinutes, team, c), why_until: 0 };

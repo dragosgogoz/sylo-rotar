@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { type SetRow, crowdDensity, crowdLevels, newCrowd, onSite, setStarts, stepCrowd } from "./crowd.ts";
 import { checkTeams } from "./cases.ts";
-import { routeFor } from "./route.ts";
+import { fieldTo, groundOf, keepOrChange, pullLine, routeFor, speeds, walkLine, wayFrom } from "./route.ts";
 import type { Case, Site, Team } from "./shapes.ts";
 import { centre, checkSite } from "./site.ts";
 
@@ -98,4 +98,72 @@ test("on the packed map of issue 2, the three medical posts get the times we agr
     assert.equal(routeFor(site, {}, team, c).minutes, emptyMinutes, post);
     assert.equal(routeFor(site, packed, team, c).minutes, packedMinutes, post);
   }
+});
+
+test("a team's line is straightened but never leaves open ground, and a team walking it arrives", { skip: !real }, () => {
+  const site: Site = read("site.json");
+  const ground = groundOf(site)!;
+  const team = teamAtPost(site, "medical-main");
+  const c = caseIn(site, "main-arena-back-east");
+  const speed = speeds(ground, {}, null);
+  const way = wayFrom(ground, fieldTo(ground, {}, c), team)!;
+  const line = pullLine(ground, speed, way, team, c);
+  // Fewer corners than the square-by-square way, and no longer than it.
+  const length = (pts: { x: number; y: number }[]) => pts.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
+  assert.ok(line.length < way.length / 2, `${line.length} points for ${way.length} squares`);
+  assert.ok(length(line) <= way.length * ground.cell * Math.SQRT2);
+  // Every metre of it is on open ground.
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const b = line[i];
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+    for (let k = 0; k <= n; k++) {
+      const x = a.x + ((b.x - a.x) * k) / n;
+      const y = a.y + ((b.y - a.y) * k) / n;
+      const kind = site.walkable!.grid[Math.floor(y / ground.cell)][Math.floor(x / ground.cell)];
+      assert.notEqual(kind, "#", `blocked at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+    }
+  }
+  // Walking it: the team moves a little each second and gets there.
+  let walk = { at: line[0], line, arrived: false };
+  let moves = 0;
+  while (!walk.arrived && moves < 2000) {
+    const before = walk.at;
+    walk = walkLine(ground, speed, walk.line, 1 / 60);
+    assert.ok(Math.hypot(walk.at.x - before.x, walk.at.y - before.y) <= 80 / 60 + 0.01);
+    moves += 1;
+  }
+  assert.ok(walk.arrived, `not there after ${moves} seconds`);
+  assert.ok(Math.hypot(walk.at.x - c.x, walk.at.y - c.y) < 0.5);
+});
+
+test("a team on its way is sent another way when the crowd closes in on its way, and is told why", { skip: !real }, () => {
+  const site: Site = read("site.json");
+  const ground = groundOf(site)!;
+  const random = dice(7);
+  const crowd = newCrowd(site, read("schedule.json"), { people: 150_000, on_site_share: 0.4 }, random);
+  const team = teamAtPost(site, "medical-stage-east");
+  const c = caseIn(site, "main-arena-mid-centre");
+  const calmLevels = crowdLevels(crowd);
+  const calm = crowdDensity(crowd);
+  const first = wayFrom(ground, fieldTo(ground, calmLevels, c, calm), team)!;
+  let kept = keepOrChange(ground, calmLevels, null, first, team, c, 0, calm);
+  assert.equal(kept.route.changed_because, null);
+
+  // The headline set starts while the team is still at its post.
+  const sets = crowd.schedule.filter((row) => row.stage === "main-stage");
+  for (let i = 0; i < sets.length; i++) setStarts(crowd, "main-stage", random);
+  let changedAt = -1;
+  for (let second = 1; second <= 360 && changedAt < 0; second++) {
+    stepCrowd(crowd, random);
+    if (second % 5 !== 0) continue;
+    const levels = crowdLevels(crowd);
+    const density = crowdDensity(crowd);
+    const best = wayFrom(ground, fieldTo(ground, levels, c, density), team)!;
+    const before = kept.squares;
+    kept = keepOrChange(ground, levels, kept, best, team, c, second * 1000, density);
+    if (kept.squares !== before) changedAt = second;
+  }
+  assert.ok(changedAt > 0, "the way never changed");
+  assert.match(kept.route.changed_because ?? "", /is now at level [3-5]\. The new way goes/);
 });

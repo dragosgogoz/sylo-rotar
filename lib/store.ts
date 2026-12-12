@@ -7,11 +7,11 @@ import path from "node:path";
 import { type Book, type TeamSeed, type Tools, checkTeams, newBook } from "./cases.ts";
 import { type Crowd, type SetRow, crowdDensity, crowdLevels, dotIn, newCrowd, stepCrowd } from "./crowd.ts";
 import {
-  type Field, type Kept, fieldTo, groundOf, keepOrChange, minutesAlong, minutesFrom, squareOf, straightMinutes, straightRoute, walkAlong, wayFrom,
-  describeWay,
+  type Field, type Kept, fieldTo, groundOf, keepOrChange, minutesAlong, minutesFrom, squareOf, straightMinutes, straightRoute, wayFrom,
+  describeWay, pullLine, speeds, squaresAhead, walkLine,
 } from "./route.ts";
 import { CAMERAS, FRESH_MS, type Watch, newWatch, withCameras } from "./ai/cameras.ts";
-import type { Case, Level, Route, Team } from "./shapes.ts";
+import type { Case, Level, Point, Route, Team } from "./shapes.ts";
 import { centre, loadSite, usingPlaceholder } from "./site.ts";
 
 // Kept on globalThis so every address, and every reload in development, shares one Book and one Crowd.
@@ -216,7 +216,7 @@ export function travel(team: Team, c: Case): number {
 }
 
 /** A team on its way to a case: the way in use, when it was last searched, and when the team last moved. */
-type Walk = { searched: number; moved: number; kept: Kept };
+type Walk = { searched: number; moved: number; kept: Kept; /** The line the team walks, from where it stands to the person. */ line: Point[] };
 
 /**
  * How many times faster than the route's minutes a team walks on the screens.
@@ -265,16 +265,17 @@ export function moveTeams() {
     if (!walk || walk.kept.route.team !== team.id) {
       const best = wayFrom(ground, fieldTo(ground, levels, c, density), team);
       if (!best) continue;
-      walk = { searched: now, moved: now, kept: keepOrChange(ground, levels, null, best, team, c, now, density) };
+      walk = { searched: now, moved: now, kept: keepOrChange(ground, levels, null, best, team, c, now, density), line: pullLine(ground, speeds(ground, levels, density), best, team, c) };
       routes.set(c.id, walk);
     }
     const passed = Math.min(now - walk.moved, MOST_WALK_MS);
     if (passed > 0) {
       const minutes = (passed / 60_000) * WALK_SPEED_UP;
-      const step = walkAlong(ground, levels, walk.kept.squares, team, minutes, c, density);
+      const step = walkLine(ground, speeds(ground, levels, density), walk.line, minutes);
       team.x = Math.round(step.at.x * 10) / 10;
       team.y = Math.round(step.at.y * 10) / 10;
-      walk.kept.squares = step.squares;
+      walk.line = step.line;
+      walk.kept.squares = squaresAhead(ground, walk.kept.squares, step.at);
       walk.moved = now;
     }
   }
@@ -291,15 +292,18 @@ export function routeOf(team: Team, c: Case): Route {
   const levels = levelsNow();
   const density = densityNow();
   if (now - walk.searched >= ROUTE_EVERY_MS) {
-    let best = wayFrom(ground, fieldTo(ground, levels, c, density), team);
-    // Past the middle of a step the team stands on the next square; both ways must start from the same one.
-    const [behind, next] = walk.kept.squares;
-    if (best && best[0] === next) best = best[1] === behind ? best.slice(1) : [behind, ...best];
-    if (best) walk.kept = keepOrChange(ground, levels, walk.kept, best, team, c, now, density);
+    const best = wayFrom(ground, fieldTo(ground, levels, c, density), team);
+    if (best) {
+      const before = walk.kept.squares;
+      walk.kept = keepOrChange(ground, levels, walk.kept, best, team, c, now, density);
+      // A new way: its line starts where the team stands, so the pin does not jump.
+      if (walk.kept.squares !== before) walk.line = pullLine(ground, speeds(ground, levels, density), walk.kept.squares, team, c);
+    }
     walk.searched = now;
   }
   // The search is every five seconds; the line and the minutes follow the team every time.
   const route = describeWay(ground, walk.kept.squares, minutesAlong(ground, levels, walk.kept.squares, density), team, c);
+  route.points = walk.line.length > 1 ? walk.line.map((p: Point) => ({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 })) : route.points;
   route.changed_because = now < walk.kept.why_until ? walk.kept.route.changed_because : null;
   return route;
 }
