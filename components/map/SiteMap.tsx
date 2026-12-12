@@ -498,14 +498,27 @@ export function SiteMap({
 
   // Which names to show: more of them as the map comes closer, and never two on top of each other.
   const nameTier = following ? 2 : compact ? (zoom.z < 1.5 ? 0 : zoom.z < 2.5 ? 1 : 2) : zoom.z < 1.5 ? 1 : zoom.z < 2.4 ? 2 : 3;
-  const shownNames = useMemo(() => {
+  // Cheap enough to do on every draw: some eighty names against each other.
+  const shownNames = (() => {
     const k = compact ? 1.45 : 1;
     const clear = site.places.filter((p) => signOf(p) || p.type === "stage").map((p) => {
       const m = centre(p);
       return { x: m.x, y: m.y, r: p.type === "stage" ? Math.min(p.width, p.height) / 2 : u * 1.2 * k };
     });
-    return placeLabels(names, nameTier, (l) => u * (l.kind === "area" ? 1.8 : 1.3) * k, u * 2.5 * k, clear);
-  }, [names, nameTier, u, compact, site]);
+    for (const one of cases) clear.push({ x: one.x, y: one.y, r: u * 2 * k }); // a name never sits under a request
+    return placeLabels(names, nameTier, (l) => u * (l.kind === "area" ? 1.8 : 1.3) * k, u * 2.5 * k, clear, compact ? { x0: box.x + u, x1: box.x + box.w - u } : undefined);
+  })();
+
+  // Teams that stand on the same spot (two at one post) are set side by side, so no chip hides another.
+  const beside = new Map<string, { at: number; of: number }>();
+  {
+    const spots = new Map<string, string[]>();
+    for (const t of state?.teams ?? []) {
+      const key = `${Math.round(t.x / 4)},${Math.round(t.y / 4)}`;
+      spots.set(key, [...(spots.get(key) ?? []), t.id]);
+    }
+    for (const ids of spots.values()) ids.forEach((id, i) => beside.set(id, { at: i - (ids.length - 1) / 2, of: ids.length }));
+  }
 
   function pick(e: React.MouseEvent<SVGSVGElement>) {
     if (!onPickPoint || dragged.current) return;
@@ -634,7 +647,7 @@ export function SiteMap({
       </g>
       {/* The sectors of each field: hairlines, so a zone can be named and found. */}
       <g fill="none" stroke={c.edge} strokeWidth={0.8} strokeDasharray="2 5" opacity={0.55}>
-        {site.places.filter((p) => p.type === "arena").map((p) => (
+        {(follow ? [] : site.places.filter((p) => p.type === "arena")).map((p) => (
           <rect key={p.id} x={p.x + 1} y={p.y + 1} width={p.width - 2} height={p.height - 2} rx={5} />
         ))}
       </g>
@@ -827,10 +840,10 @@ export function SiteMap({
       ) : null}
 
       {/* Teams: a chip with the team's callsign. The ring round it says what the team is doing. */}
-      {state?.teams.map((t) => {
+      {[...(state?.teams ?? [])].sort((a, b) => Number(a.id === focusTeam) - Number(b.id === focusTeam)).map((t) => {
         const kind = TEAM[t.kind];
         const free = t.status === "free";
-        const job = t.case ? state.cases.find((k) => k.id === t.case) : undefined;
+        const job = t.case ? state?.cases.find((k) => k.id === t.case) : undefined;
         const there = job?.status === "with_person";
         const mine = focusTeam === t.id;
         const sign = callsign(t.id, t.kind);
@@ -838,6 +851,12 @@ export function SiteMap({
         const w = h * (sign.length <= 2 ? 1.5 : sign.length === 3 ? 1.9 : 2.3);
         const r = h / 2;
         const post = byId.get(t.place)?.name;
+        // Where the chip stands: beside the others at the same spot, and on a phone never over the map's side.
+        const row = beside.get(t.id) ?? { at: 0, of: 1 };
+        const pitch = w + h * 0.12;
+        const half = (row.of * pitch) / 2;
+        const mid = compact && !following ? Math.min(Math.max(t.x, box.x + half), box.x + box.w - half) : t.x;
+        const tx = mine && following ? t.x : mid + row.at * pitch;
         // Which way the team is going: towards the next stretch of its route.
         const way = !free && !there ? allRoutes.find((one) => one.team === t.id) : undefined;
         let going: number | null = null;
@@ -851,7 +870,7 @@ export function SiteMap({
         const ring = job ? COLOUR_HEX[job.colour] : c.ink;
         return (
           // The team glides to its new position instead of jumping there each second.
-          <g key={t.id} style={{ transform: `translate(${t.x}px, ${t.y}px)`, transition: `transform ${GLIDE} linear`, cursor: onSelectTeam ? "pointer" : undefined }}
+          <g key={t.id} style={{ transform: `translate(${tx}px, ${t.y}px)`, transition: `transform ${GLIDE} linear`, cursor: onSelectTeam ? "pointer" : undefined }}
             onClick={onSelectTeam ? (e) => { if (!dragged.current && !onPickPoint) { e.stopPropagation(); onSelectTeam(t.id); } } : undefined}
             {...hint(mine ? `${t.name} (you)` : t.name, `${kind.label} · ${free ? "free" : there ? `with the person, case ${t.case}` : `on the way, case ${t.case}`}${post ? ` · post: ${post}` : ""}`)}>
             {mine && following ? (

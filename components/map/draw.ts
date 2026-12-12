@@ -59,7 +59,7 @@ export const MAP_PALETTE: { [T in MapTheme]: MapPalette } = {
     accent: "#e8430f",
     plate: "#ffffff",
     dot: "rgba(23,27,38,0.55)",
-    heat: ["", "#d6ead0", "#fde272", "#fda94f", "#f4622a", "#c81e1e"],
+    heat: ["", "#cfe8c9", "#fde272", "#fda94f", "#f4622a", "#c81e1e"],
     team: { medic: "#d92d20", security: "#1d4ed8", steward: "#0f766e" },
     danger: "#c81e1e",
   },
@@ -82,7 +82,7 @@ export const MAP_PALETTE: { [T in MapTheme]: MapPalette } = {
     accent: "#ff5a1f",
     plate: "#0c111b",
     dot: "rgba(232,235,242,0.7)",
-    heat: ["", "#1d3b34", "#8a7a2a", "#b0642a", "#cf4a1e", "#e52626"],
+    heat: ["", "#22402e", "#8a7a2a", "#b0642a", "#c9481f", "#e02424"],
     team: { medic: "#f25146", security: "#5b86ff", steward: "#22b8a6" },
     danger: "#ef4444",
   },
@@ -282,18 +282,25 @@ export function placeLabels(
   size: (l: MapLabel) => number,
   dropBy: number,
   keepClear: { x: number; y: number; r: number }[],
+  /** Keep every name between these two sides, by sliding it inwards. For small maps that cut what hangs over. */
+  within?: { x0: number; x1: number },
 ): (MapLabel & { size: number; at: number })[] {
   const taken: { x0: number; y0: number; x1: number; y1: number }[] = keepClear.map((k) => ({ x0: k.x - k.r, y0: k.y - k.r, x1: k.x + k.r, y1: k.y + k.r }));
   const shown: (MapLabel & { size: number; at: number })[] = [];
   for (const l of labels) {
     if (l.tier > maxTier) continue;
-    const s = size(l);
-    const w = l.text.length * s * (l.kind === "area" ? 0.82 : 0.68);
     const at = l.y + l.drop * dropBy;
-    const box = { x0: l.x - w / 2, y0: at - s * 0.75, x1: l.x + w / 2, y1: at + s * 0.75 };
-    if (taken.some((t) => box.x0 < t.x1 && box.x1 > t.x0 && box.y0 < t.y1 && box.y1 > t.y0)) continue;
-    taken.push(box);
-    shown.push({ ...l, size: s, at });
+    // A field's name may shrink a little to fit; any other name is shown at its size or not at all.
+    for (const shrink of l.kind === "area" ? [1, 0.84, 0.7] : [1]) {
+      const s = size(l) * shrink;
+      const w = l.text.length * s * (l.kind === "area" ? 0.82 : 0.68);
+      const x = within ? Math.min(Math.max(l.x, within.x0 + w / 2), Math.max(within.x0 + w / 2, within.x1 - w / 2)) : l.x;
+      const box = { x0: x - w / 2, y0: at - s * 0.75, x1: x + w / 2, y1: at + s * 0.75 };
+      if (taken.some((t) => box.x0 < t.x1 && box.x1 > t.x0 && box.y0 < t.y1 && box.y1 > t.y0)) continue;
+      taken.push(box);
+      shown.push({ ...l, x, size: s, at });
+      break;
+    }
   }
   return shown;
 }
