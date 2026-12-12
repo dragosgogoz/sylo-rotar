@@ -7,7 +7,7 @@ import type { Place, Point, Route, Site } from "@/lib/shapes";
 export type Step = { turn: "start" | "left" | "right" | "straight"; metres: number; through: string };
 
 /** The smallest place that holds the point, as the backend does it. */
-function placeAt(site: Site, p: Point): Place | null {
+export function placeAt(site: Site, p: Point): Place | null {
   let best: Place | null = null;
   for (const place of site.places) {
     if (p.x < place.x || p.x > place.x + place.width || p.y < place.y || p.y > place.y + place.height) continue;

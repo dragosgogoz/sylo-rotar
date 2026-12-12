@@ -7,14 +7,15 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { QrCode, TriangleAlert, X } from "lucide-react";
+import { QrCode, RotateCcw, TriangleAlert, UsersRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Case, Route, State, Team, TeamKind } from "@/lib/shapes";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { usePoll } from "@/components/usePoll";
-import { assignCase, getSite, setStatus } from "@/components/api";
+import { assignCase, getSite, setStatus, sim } from "@/components/api";
+import { placeAt } from "@/components/steps";
 import { ago, COLOUR_HEX, KIND, minutesText, STATUS, TEAM, URGENCY } from "@/components/labels";
 
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
@@ -56,7 +57,45 @@ export default function Hub() {
   const closed = (state?.cases ?? []).filter((c) => c.status === "closed" && c.kind !== "tight");
   const pickedCase = live.find((c) => c.id === picked) ?? null;
   const routed = pickedCase && pickedCase.team ? pickedCase.id : null;
-  const { data: route } = usePoll<Route>(routed ? `/api/cases/${routed}/route` : null);
+  // The route of every case with a team on the way, asked again each second.
+  const onTheWay = live.filter((c) => c.status === "assigned").map((c) => c.id).join(",");
+  const [routes, setRoutes] = useState<Route[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const ids = onTheWay ? onTheWay.split(",") : [];
+    const load = async () => {
+      const got = await Promise.all(
+        ids.map((id) => fetch(`/api/cases/${id}/route`, { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<Route>) : null)).catch(() => null)),
+      );
+      if (alive) setRoutes(got.filter((r): r is Route => r !== null));
+    };
+    load();
+    const timer = setInterval(load, 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [onTheWay]);
+  const route = routes.find((r) => r.case === routed) ?? null;
+
+  // Test tools: start or end a set, pack a zone by tapping it on the map, reset.
+  const [packing, setPacking] = useState(false);
+  const stages = (site?.places ?? []).filter((p) => p.type === "stage");
+  const [stage, setStage] = useState("");
+  const theStage = stage || stages[0]?.id || "";
+
+  async function simulate(body: Parameters<typeof sim>[0], said: string) {
+    const answer = await sim(body);
+    if (answer.ok) toast.success(said);
+    else toast.error(answer.error);
+  }
+
+  function packAt(p: { x: number; y: number }) {
+    if (!site) return;
+    const place = placeAt(site, p);
+    if (!place) return toast.error("Tap a zone on the map.");
+    simulate({ action: "surge", place: place.id }, `Packing ${place.name}`);
+  }
 
   const teams = state?.teams ?? [];
   const teamName = (id: string | null) => teams.find((t) => t.id === id)?.name ?? id ?? "";
@@ -100,7 +139,7 @@ export default function Hub() {
           ))}
           <Count label="Warnings" value={state?.warnings.length ?? 0} hot />
           <span className="font-mono text-base">{state ? new Date(state.now).toLocaleTimeString("en-GB") : "--:--:--"}</span>
-          <Button variant="outline" size="sm" onClick={() => setCode({ title: "Participant page", path: "/" })}>
+          <Button variant="outline" size="sm" onClick={() => setCode({ title: "Participant page (test: pick your spot)", path: "/?test" })}>
             <QrCode /> Participant code
           </Button>
         </div>
@@ -129,6 +168,7 @@ export default function Hub() {
                 onPick={() => setPicked(picked === c.id ? null : c.id)}
                 onAssign={(team) => assign(c, team)}
                 onClose={() => close(c)}
+                liveMinutes={routes.find((r) => r.case === c.id)?.minutes ?? null}
               />
             ))}
             {tight.length > 0 ? (
@@ -169,11 +209,27 @@ export default function Hub() {
         {/* Map */}
         <main className="relative min-w-0 flex-1 bg-[#e3e6ec]">
           {site ? (
-            <SiteMap site={site} state={state} route={route} selectedCase={picked} onSelectCase={(id) => setPicked(picked === id ? null : id)} className="h-full w-full" />
+            <SiteMap site={site} state={state} routes={routes} selectedCase={picked} onSelectCase={packing ? undefined : (id) => setPicked(picked === id ? null : id)} onPickPoint={packing ? packAt : undefined} className="h-full w-full" />
           ) : (
             <div className="grid h-full place-items-center text-[#4d5b6e]">Loading the site…</div>
           )}
-          <Legend />
+          <Legend perDot={(state?.people_per_dot ?? 100) / 5} />
+          <div className="absolute right-4 top-4 flex items-center gap-2 rounded-lg border border-[#dde2ea] bg-white/95 px-2.5 py-1.5 text-sm">
+            <span className="text-xs font-semibold uppercase tracking-wide text-[#4d5b6e]">Simulation</span>
+            <select value={theStage} onChange={(e) => setStage(e.target.value)} className="h-7 rounded-md border border-[#dde2ea] bg-white px-1.5" aria-label="Stage">
+              {stages.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+            <Button size="sm" variant="outline" onClick={() => simulate({ action: "set_starts", stage: theStage }, "The set starts")}>Set starts</Button>
+            <Button size="sm" variant="outline" onClick={() => simulate({ action: "set_ends", stage: theStage }, "The set ends")}>Set ends</Button>
+            <Button size="sm" variant={packing ? "default" : "outline"} onClick={() => setPacking(!packing)}>
+              <UsersRound /> {packing ? "Tap a zone to pack it" : "Pack a zone"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => simulate({ action: "reset" }, "Everything is reset")} aria-label="Reset everything">
+              <RotateCcw />
+            </Button>
+          </div>
           {route && pickedCase ? (
             <div className="absolute left-4 top-4 max-w-sm rounded-lg border border-[#dde2ea] bg-white px-3.5 py-2.5 text-sm">
               <div className="font-semibold">{teamName(route.team)} → {placeName(route.zone)}</div>
@@ -241,8 +297,8 @@ function Count({ label, value, hot }: { label: string; value: number; hot?: bool
   );
 }
 
-function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose }: {
-  c: Case; now: string; place: string; teams: Team[]; picked: boolean;
+function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose, liveMinutes }: {
+  c: Case; now: string; place: string; teams: Team[]; picked: boolean; liveMinutes: number | null;
   onPick: () => void; onAssign: (team: string) => void; onClose: () => void;
 }) {
   const kind = KIND[c.kind];
@@ -306,7 +362,7 @@ function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose }: {
         {c.status !== "open" ? (
           <div className="flex items-center justify-between">
             <span><b>{team?.name ?? c.team}</b> · {STATUS[c.status]}</span>
-            {c.status === "assigned" ? <span className="font-semibold tabular-nums">{minutesText(c.minutes)}</span> : null}
+            {c.status === "assigned" ? <span className="font-semibold tabular-nums">{minutesText(liveMinutes ?? c.minutes)}</span> : null}
           </div>
         ) : null}
       </div>
@@ -314,18 +370,18 @@ function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose }: {
   );
 }
 
-function Legend() {
-  const heat = ["#d6ebd2", "#ffe58f", "#ffb561", "#f97843", "#e02424"];
+function Legend({ perDot }: { perDot: number }) {
+  const heat = ["#cfe8c9", "#fde272", "#fda94f", "#f4622a", "#c81e1e"];
   return (
     <div className="absolute bottom-4 left-4 flex items-center gap-3 rounded-lg border border-[#dde2ea] bg-white/95 px-3 py-1.5 text-xs text-[#4d5b6e]">
       <span className="flex items-center gap-1">
-        Crowd
+        Calm
         {heat.map((h, i) => <span key={i} className="inline-block h-3 w-4" style={{ background: h }} />)}
         packed
       </span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#cdd5e3]" /> Staff only</span>
       <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#ffdcae]" /> Emergency lane</span>
-      <span>Each dot: 100 people</span>
+      <span>Each dot: {perDot} people</span>
     </div>
   );
 }
