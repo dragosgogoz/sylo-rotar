@@ -818,9 +818,11 @@ function Legend({ perDot }: { perDot: number }) {
         </div>
         <div className="mt-1 flex justify-between text-xs"><span>Calm</span><span>Packed</span></div>
       </div>
-      <div className="flex items-center gap-2"><span className="h-3 w-4 rounded-sm bg-[#33405e]" /> Staff only</div>
-      <div className="flex items-center gap-2"><span className="h-3 w-4 rounded-sm bg-[#5c4526]" /> Emergency lane</div>
-      <div className="flex items-center gap-2"><span className="mx-[3px] size-2.5 rounded-full border-2 border-[#7b869c] bg-[#0b0e14]" /> Sylo pole</div>
+      <div className="flex items-center gap-2"><span className="h-3 w-4 rounded-sm border border-[#33425f]" style={{ background: "repeating-linear-gradient(45deg, #131a27 0 2px, #33425f 2px 3px)" }} /> Staff only</div>
+      <div className="flex items-center gap-2"><span className="w-4 border-t-2 border-dashed border-[#d9962f]" /> Emergency lane</div>
+      <div className="flex items-center gap-2"><span className="h-3 w-4 border-t-[3px] border-[#ff5a1f] bg-[#0c111b]" /> Stage, front edge lit</div>
+      <div className="flex items-center gap-2"><span className="mx-[3px] size-2.5 rounded-full border-2 border-[#a3afc6] bg-[#0c111b]" /> Sylo pole</div>
+      <div className="flex items-center gap-2"><span className="grid h-3.5 w-6 shrink-0 place-items-center rounded-full bg-[#d92d20] text-[8px] font-bold leading-none text-white">M4</span> Team, by its callsign</div>
       <div className="border-t border-white/10 pt-2 text-xs text-[#7b869c]">{perDot >= 3 ? `Each dot is ${Math.round(perDot)} people.` : "About 100,000 dots. The crowd is simulated."}</div>
     </div>
   );
