@@ -4,14 +4,29 @@
 //
 // Plain code, no model: the same line always gives the same words.
 
+// It imports nothing that needs the server, so a phone's page can use it too.
+
 import type { Place, Point, Site } from "./shapes.ts";
-import { area, centre, contains } from "./site.ts";
+
+function centre(place: Place): Point {
+  return { x: place.x + place.width / 2, y: place.y + place.height / 2 };
+}
+
+function area(place: Place): number {
+  return place.width * place.height;
+}
+
+function contains(place: Place, p: Point): boolean {
+  return p.x >= place.x && p.x <= place.x + place.width && p.y >= place.y && p.y <= place.y + place.height;
+}
 
 export type Step = {
   kind: "leave" | "go" | "enter" | "arrive";
   text: string;
   /** Metres walked in this step; 0 for "leave". */
   metres: number;
+  /** Metres along the line where this step starts to be the one to follow. */
+  from: number;
   /** The place the step is about, if it has one. */
   place: string | null;
   /** True when this stretch is on staff-only ground. */
@@ -23,6 +38,8 @@ const SAMPLE_M = 5;
 const SHORT_M = 20;
 const MOST_MIDDLE_STEPS = 4;
 const LANDMARK_M = 130;
+/** How far before a zone's edge the "enter" step is said. */
+const ANNOUNCE_M = 25;
 
 function metres(a: Point, b: Point): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -200,6 +217,14 @@ export function guide(site: Site, points: Point[]): Step[] {
   if (runs.length === 0) return [];
   const first = runs[0];
   const last = runs[runs.length - 1];
+  // Where each stretch starts, in metres along the line.
+  const startOf = new Map<Run, number>();
+  let walked = 0;
+  for (const run of runs) {
+    startOf.set(run, walked);
+    walked += run.metres;
+  }
+  const lastStart = startOf.get(last) ?? 0;
   const person = points[points.length - 1];
   const steps: Step[] = [];
 
@@ -207,6 +232,7 @@ export function guide(site: Site, points: Point[]): Step[] {
     kind: "leave",
     text: first.place ? `Leave ${first.place.name}.` : "Set off.",
     metres: 0,
+    from: 0,
     place: first.place?.id ?? null,
     staff: false,
   });
@@ -218,6 +244,7 @@ export function guide(site: Site, points: Point[]): Step[] {
       kind: "arrive",
       text: `The person is ${round10(total)} m away, inside ${first.place?.name ?? "this area"}.`,
       metres: total,
+      from: Math.min(ANNOUNCE_M, total / 2),
       place: first.place?.id ?? null,
       staff: false,
     });
@@ -234,6 +261,7 @@ export function guide(site: Site, points: Point[]): Step[] {
       kind: "go",
       text: middleText(site, run),
       metres: Math.round(run.metres),
+      from: Math.round(startOf.get(run) ?? 0),
       place: run.place?.id ?? null,
       staff: run.staff > run.metres / 2,
     });
@@ -247,6 +275,8 @@ export function guide(site: Site, points: Point[]): Step[] {
       kind: "enter",
       text: `Enter ${zone.name}${from}, on its ${edgeName(zone, last.from)} side.`,
       metres: 0,
+      // Said a little before the edge, so the team is ready for it.
+      from: Math.max(0, Math.round(lastStart - ANNOUNCE_M)),
       place: zone.id,
       staff: false,
     });
@@ -263,6 +293,7 @@ export function guide(site: Site, points: Point[]): Step[] {
     kind: "arrive",
     text: `The person is ${round10(inM)} m in${where}${stage ? `. ${stage.name} is ${sideWords(side(last.from, person, centre(stage)))}` : ""}.`,
     metres: inM,
+    from: Math.round(lastStart),
     place: zone?.id ?? null,
     staff: false,
   });

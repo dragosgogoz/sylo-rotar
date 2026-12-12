@@ -84,3 +84,14 @@ test("on the real site every step names a real place and the list stays short", 
   );
   for (const s of steps) if (s.place) assert.ok(real.places.some((p) => p.id === s.place));
 });
+
+test("each step says where along the way it starts, in order", () => {
+  const steps = guide(site, [
+    { x: 20, y: 100 },
+    { x: 300, y: 100 },
+  ]);
+  assert.deepEqual(
+    steps.map((s) => s.from),
+    [0, 25, 125, 200, 225],
+  );
+});
