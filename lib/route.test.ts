@@ -271,3 +271,62 @@ test("walking in small steps arrives at the same time as the route says", () => 
   assert.ok(arrived);
   assert.ok(Math.abs(walked - whole) < 0.05, `${walked} against ${whole}`);
 });
+
+// --- The people on each square, when the crowd is known that finely ---------
+
+/** People per square metre on each square, from one digit a square. */
+function densityOf(rows: string[]): number[] {
+  return rows.join("").split("").map(Number);
+}
+
+test("with the people on each square known, a square is slowed by its own crowd, not by its place's level", () => {
+  const site = siteOf([".....", "....."], [place("field", "Field", 0, 0, 50, 20)]);
+  const team = teamAt(5, 5);
+  const c = caseAt(45, 5, "field");
+  // The place is at level 5, but the squares on the way are empty: open-ground speed.
+  near(travelMinutes(site, { field: 5 }, team, c, densityOf(["00000", "00000"])), 0.5);
+  // One packed square in a calm place is walked round along the other row.
+  const round = routeFor(site, { field: 1 }, team, c, densityOf(["00500", "00000"]));
+  near(travelMinutes(site, { field: 1 }, team, c, densityOf(["00500", "00000"])), (20 + 2 * 10 * Math.SQRT2) / 80);
+  assert.ok(round.points.some((p) => p.y === 15), JSON.stringify(round.points));
+});
+
+test("the way goes round a dense patch because it is faster, and through it when there is no other way", () => {
+  const field = place("field", "Field", 0, 0, 70, 50);
+  const site = siteOf([".......", ".......", ".......", ".......", "......."], [field]);
+  const patch = densityOf(["0000000", "0055500", "0055500", "0055500", "0000000"]);
+  const ground = groundOf(site)!;
+  const way = wayFrom(ground, fieldTo(ground, {}, { x: 65, y: 25 }, patch), { x: 5, y: 25 })!;
+  for (const square of way) assert.equal(patch[square], 0, `square ${square} is in the patch`);
+  // A caller inside the patch is still reached: the last squares are slow.
+  const inside = routeFor(site, {}, teamAt(5, 25), caseAt(35, 25, "field"), patch);
+  assert.ok(inside.minutes > 1.5, String(inside.minutes));
+});
+
+test("a team walks at the speed of the square it is on", () => {
+  const site = siteOf(["......"]);
+  const ground = groundOf(site)!;
+  const crowd = densityOf(["000550"]);
+  const squares = wayFrom(ground, fieldTo(ground, {}, { x: 55, y: 5 }, crowd), { x: 5, y: 5 })!;
+  // A quarter of a minute on open ground: 20 m.
+  const open = walkAlong(ground, {}, squares, { x: 5, y: 5 }, 0.25, { x: 55, y: 5 }, crowd);
+  near(open.at.x, 25);
+  // The next quarter of a minute runs into the packed squares at 6 m a minute and gets 5 m and a bit.
+  const slow = walkAlong(ground, {}, open.squares, open.at, 0.25, { x: 55, y: 5 }, crowd);
+  assert.ok(slow.at.x > 30 && slow.at.x < 32, String(slow.at.x));
+});
+
+test("a changed way names the place that holds the densest part of the old way", () => {
+  const top = place("top", "Top Field", 0, 0, 70, 10);
+  const low = place("low", "Low Road", 0, 10, 70, 20);
+  const site = siteOf([".......", "s#####s", "sssssss"], [top, low]);
+  const ground = groundOf(site)!;
+  const team = teamAt(5, 5);
+  const c = caseAt(65, 5, "top");
+  const calm = densityOf(["0000000", "0000000", "0000000"]);
+  const first = keepOrChange(ground, {}, null, wayFrom(ground, fieldTo(ground, {}, c, calm), team)!, team, c, 0, calm);
+  const packed = densityOf(["0055500", "0000000", "0000000"]);
+  const best = wayFrom(ground, fieldTo(ground, {}, c, packed), team)!;
+  const changed = keepOrChange(ground, {}, first, best, team, c, 1000, packed);
+  assert.equal(changed.route.changed_because, "Top Field is now at level 5. The new way goes through Low Road.");
+});

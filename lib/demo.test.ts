@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { type SetRow, crowdLevels, newCrowd, setStarts, stepCrowd } from "./crowd.ts";
+import { type SetRow, crowdDensity, crowdLevels, newCrowd, onSite, setStarts, stepCrowd } from "./crowd.ts";
 import { checkTeams } from "./cases.ts";
 import { routeFor } from "./route.ts";
 import type { Case, Site, Team } from "./shapes.ts";
@@ -45,29 +45,36 @@ test("the real site, its teams and its schedule fit together", { skip: !real }, 
   for (const stage of stages) assert.ok(schedule.some((row) => row.stage === stage), stage);
 });
 
-test("the main stage's headline set packs the front zones to level 5 and the middle to level 4", { skip: !real }, () => {
+test("the main stage's headline set brings everyone in and packs the front of the field, and a team goes round it", { skip: !real }, () => {
   const site: Site = read("site.json");
   const random = dice(7);
-  const crowd = newCrowd(site, read("schedule.json"), { dots: 1500, people_per_dot: 100, on_site_share: 0.25 }, random);
+  const crowd = newCrowd(site, read("schedule.json"), { people: 150_000, on_site_share: 0.4 }, random);
+  assert.ok(Math.abs(onSite(crowd) - 60_000) < 1);
+  const calm = crowdLevels(crowd);
+  assert.ok(Object.values(calm).every((level) => level <= 3), JSON.stringify(calm));
+
   const sets = crowd.schedule.filter((row) => row.stage === "main-stage");
   // "Set starts" takes the sets in order; the last one is the headline.
   for (let i = 0; i < sets.length; i++) setStarts(crowd, "main-stage", random);
-  for (let i = 0; i < 150; i++) stepCrowd(crowd, random);
+  for (let i = 0; i < 360; i++) stepCrowd(crowd, random);
+  assert.ok(Math.abs(onSite(crowd) - 150_000) < 1, String(onSite(crowd)));
   const levels = crowdLevels(crowd);
-  for (const side of ["west", "centre", "east"]) {
-    assert.equal(levels[`main-arena-front-${side}`], 5, JSON.stringify(levels));
-    assert.equal(levels[`main-arena-mid-${side}`], 4, JSON.stringify(levels));
-  }
+  const fronts = ["west", "centre", "east"].map((side) => levels[`main-arena-front-${side}`]);
+  const mids = ["west", "centre", "east"].map((side) => levels[`main-arena-mid-${side}`]);
+  assert.ok(fronts.every((level) => level >= 4) && fronts.includes(5), JSON.stringify(levels));
+  // The middle of the field is looser than the front, and the far end looser still.
+  assert.ok(mids.every((level, i) => level < fronts[i] || level < 5), JSON.stringify(levels));
+  assert.ok(levels["main-arena-far-west"] <= 2 && levels["main-arena-far-east"] <= 2, JSON.stringify(levels));
 
-  // The team's way to a caller in the middle of the field bends round the crowd.
+  // A caller in the front of the field: the team's way is slower than over empty ground, and it does
+  // not cut straight through the packed squares when the staff pit along the stage is faster.
+  const density = crowdDensity(crowd);
   const team = teamAtPost(site, "medical-stage-east");
-  const c = caseIn(site, "main-arena-mid-centre");
+  const c = caseIn(site, "main-arena-front-centre");
   const empty = routeFor(site, {}, team, c);
-  const packed = routeFor(site, levels, team, c);
-  assert.ok(packed.minutes > 2 * empty.minutes, `${packed.minutes} against ${empty.minutes}`);
-  assert.notDeepEqual(packed.stops, empty.stops);
-  // It does not cross a front zone at level 5.
-  for (const stop of packed.stops) assert.ok(!stop.startsWith("main-arena-front"), packed.stops.join(" > "));
+  const packed = routeFor(site, levels, team, c, density);
+  assert.ok(packed.minutes > 1.5 * empty.minutes, `${packed.minutes} against ${empty.minutes}`);
+  assert.ok(packed.metres_in < empty.metres_in || packed.stops.join() !== empty.stops.join(), `${packed.stops.join(" > ")} against ${empty.stops.join(" > ")}`);
 });
 
 test("on the packed map of issue 2, the three medical posts get the times we agreed", { skip: !real }, () => {

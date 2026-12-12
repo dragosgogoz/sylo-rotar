@@ -1,5 +1,5 @@
 import { refreshSuggestions, visibleCases } from "@/lib/cases";
-import { crowdLevels, visibleDots } from "@/lib/crowd";
+import { crowdLevels, crowdState } from "@/lib/crowd";
 import type { State } from "@/lib/shapes";
 import { book, crowd, moveTeams, tools, warned } from "@/lib/store";
 import { warningsNow } from "@/lib/warnings";
@@ -17,8 +17,7 @@ export async function GET() {
     now: t.now().toISOString(),
     cases: visibleCases(b, t),
     teams: b.teams,
-    dots: visibleDots(c),
-    people_per_dot: c.people_per_dot,
+    crowd: crowdState(c),
     level,
     warnings: warningsNow(b, level, warned(), t.now()),
   };
