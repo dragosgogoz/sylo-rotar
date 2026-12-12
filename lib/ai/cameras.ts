@@ -140,3 +140,24 @@ export function cameraViews(watch: Watch, now: number, cameras: Camera[] = CAMER
     };
   });
 }
+
+/**
+ * A reading written by the demo's script, so the story does not depend on the
+ * model answering in time. A real fresh reading is never overwritten, and the
+ * reason says plainly that it is a demo reading.
+ */
+export function demoReading(watch: Watch, cameraId: string, level: Level, now: number, cameras: Camera[] = CAMERAS): boolean {
+  const camera = cameras.find((one) => one.id === cameraId);
+  if (!camera) return false;
+  const real = watch.readings[camera.id];
+  if (real && now - real.at <= FRESH_MS && !real.reason.startsWith("Demo reading")) return false;
+  watch.readings[camera.id] = {
+    level,
+    people_per_m2: level >= 5 ? "4+" : level === 4 ? "2-4" : level === 3 ? "1-2" : "0.5-1",
+    confidence: "medium",
+    reason: "Demo reading: the crowd in front of the stage looks shoulder to shoulder.",
+    at: now,
+    took_ms: 0,
+  };
+  return true;
+}

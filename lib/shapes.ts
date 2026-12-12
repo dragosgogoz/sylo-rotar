@@ -43,6 +43,8 @@ export type Site = {
   paths: Path[];
   /** The ground, square by square. The route is searched over it; without it the route is a straight line. */
   walkable?: Walkable;
+  /** The public screens that can show a message to the people near them. */
+  screens?: Screen[];
 };
 
 export type Walkable = {
@@ -129,7 +131,20 @@ export type State = {
   warnings: Warning[];
   /** The cameras and what the model last read from each. A reading in use has already set `level` for its places. */
   cameras: CameraView[];
+  /** The control room's fixed story, while it plays; null or absent otherwise. */
+  demo?: DemoView | null;
+  /** The site's screens and what each shows now. Absent on a site without screens. */
+  screens?: ScreenView[];
 };
+
+/** The step of the demo's story that is on now. */
+export type DemoView = { step: string; label: string; started_at: string; number: number; of: number };
+
+/** A public screen on the site. */
+export type Screen = { id: string; label: string; x: number; y: number };
+
+/** What a screen shows now. An empty message means its usual festival content. */
+export type ScreenView = { id: string; message: string; tone: "none" | "crowd" | "medical" };
 
 /** One camera, as the screens see it. The reading is an estimate from a vision model, not a head count. */
 export type CameraView = {
