@@ -1,0 +1,36 @@
+{
+  "name": "Placeholder site (invented, small, for the backend until data/site.json exists)",
+  "width": 400,
+  "height": 300,
+  "places": [
+    { "id": "control-room", "name": "Control Room", "type": "hub", "x": 40, "y": 0, "width": 40, "height": 30 },
+    { "id": "main-stage", "name": "Main Stage", "type": "stage", "x": 120, "y": 0, "width": 160, "height": 30 },
+    { "id": "backstage-main", "name": "Backstage Main", "type": "backstage", "x": 290, "y": 0, "width": 50, "height": 30 },
+    { "id": "gate-b", "name": "Gate B", "type": "gate", "x": 360, "y": 0, "width": 30, "height": 20 },
+    { "id": "main-arena-front-left", "name": "Main Arena Front Left", "type": "arena", "x": 120, "y": 30, "width": 80, "height": 50 },
+    { "id": "main-arena-front-right", "name": "Main Arena Front Right", "type": "arena", "x": 200, "y": 30, "width": 80, "height": 50 },
+    { "id": "main-arena-back", "name": "Main Arena Back", "type": "arena", "x": 120, "y": 80, "width": 160, "height": 60 },
+    { "id": "medical-post-arena-right", "name": "Medical Post Arena Right", "type": "medical", "x": 290, "y": 40, "width": 30, "height": 30 },
+    { "id": "central-plaza", "name": "Central Plaza", "type": "junction", "x": 170, "y": 160, "width": 60, "height": 50 },
+    { "id": "medical-post-east", "name": "Medical Post East", "type": "medical", "x": 330, "y": 160, "width": 30, "height": 30 },
+    { "id": "security-post-west", "name": "Security Post West", "type": "security", "x": 40, "y": 160, "width": 30, "height": 30 },
+    { "id": "main-entrance", "name": "Main Entrance", "type": "entrance", "x": 160, "y": 260, "width": 80, "height": 40 }
+  ],
+  "paths": [
+    { "from": "main-entrance", "to": "central-plaza", "use": "emergency", "width": 16 },
+    { "from": "central-plaza", "to": "main-arena-back", "use": "emergency", "width": 16 },
+    { "from": "main-arena-back", "to": "main-arena-front-left", "use": "public", "width": 80 },
+    { "from": "main-arena-back", "to": "main-arena-front-right", "use": "public", "width": 80 },
+    { "from": "main-arena-front-left", "to": "main-arena-front-right", "use": "public", "width": 50 },
+    { "from": "central-plaza", "to": "medical-post-east", "use": "emergency", "width": 6 },
+    { "from": "central-plaza", "to": "security-post-west", "use": "public", "width": 6 },
+    { "from": "security-post-west", "to": "main-arena-front-left", "use": "public", "width": 5 },
+    { "from": "medical-post-east", "to": "gate-b", "use": "service", "width": 5 },
+    { "from": "gate-b", "to": "backstage-main", "use": "service", "width": 5 },
+    { "from": "backstage-main", "to": "main-stage", "use": "service", "width": 5 },
+    { "from": "backstage-main", "to": "medical-post-arena-right", "use": "service", "width": 4 },
+    { "from": "medical-post-arena-right", "to": "main-arena-front-right", "use": "emergency", "width": 4 },
+    { "from": "control-room", "to": "main-stage", "use": "service", "width": 4 },
+    { "from": "control-room", "to": "security-post-west", "use": "service", "width": 4 }
+  ]
+}

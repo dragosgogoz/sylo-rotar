@@ -8,3 +8,14 @@ A second take on **Sylo** for HackStage 2026 (12–13 December 2026), started fr
 The full plan, the data shapes and the time plan are in `docs/PLAN.md`.
 
 Sister repo: `dragosgogoz/hackstage-2026` (the first product). Nothing is shared between the two at run time.
+
+## Run it
+
+```
+npm install
+npm run dev
+```
+
+Then open http://localhost:3000. `npm test` runs the tests; `npm run build` checks that it builds.
+
+Working sheets: `docs/FRONTEND.md` and `docs/BACKEND.md`. Both end with the same contract.
