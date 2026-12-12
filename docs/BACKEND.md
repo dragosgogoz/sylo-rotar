@@ -74,14 +74,16 @@ Starting values, ours and not measured.
 
 ### The route
 
-1. Snap the team to the nearest place.
-2. Search for the lowest total time (Dijkstra, minutes as the cost) from there to **every place joined to the person's zone**.
-3. For each of those, add the straight line from its centre to the person at the zone's own speed.
-4. The lowest total wins. Its last place is `entry`, the straight line is `metres_in`, the total is `minutes`.
-5. `points` is the team's position, the centre of each stop, then the person's position.
-6. Work it out again every five seconds for each assigned case. If `stops` differ from last time, set `changed_because` for ten seconds: name the place whose level rose on the old way, and say what the new way uses.
+Built in `lib/route.ts`, over the site's walkable ground (`Site.walkable`), not over the paths.
 
-If the person's zone is the team's own place, `stops` holds that one place and the route is the straight line.
+1. The team and the person are each put on their square. A point on blocked ground moves to the nearest open square.
+2. One search (Dijkstra, minutes as the cost) from the person's square over every open square, in eight directions. A step costs half its length at each of its two squares' speeds. A diagonal step may not cut the corner of blocked ground.
+3. A square's speed: staff ground is always 80; public ground takes the table's speed for the level of the place that holds the square (level 1 if no place holds it); an emergency lane is one level better.
+4. `stops` are the places the way passes through, each once. `entry` is the last one before the person's zone, `metres_in` the length of the way inside that zone, `minutes` the total.
+5. `points` is the team's position, each corner of the way, then the person's position.
+6. Worked out again every five seconds for each assigned case. The way in use is kept, with its minutes brought up to date, unless the best way now takes under 80% of its time. On a change, `changed_because` is set for ten seconds: it names the place on the old way whose level rose most, and what the new way goes through.
+
+A site without walkable ground, or with no way over it, gets the straight line at 80 m a minute.
 
 **Nearest free team:** the free team of the case's `team_kind` with the lowest `minutes` by the same sum. That is `suggested_team`. Work it out when the case opens and again whenever a team becomes free or busy.
 
