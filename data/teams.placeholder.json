@@ -1,0 +1,6 @@
+[
+  { "id": "medic-1", "name": "Medic 1", "kind": "medic", "place": "medical-post-arena-right" },
+  { "id": "medic-2", "name": "Medic 2", "kind": "medic", "place": "medical-post-east" },
+  { "id": "security-1", "name": "Security 1", "kind": "security", "place": "security-post-west" },
+  { "id": "steward-1", "name": "Steward 1", "kind": "steward", "place": "main-entrance" }
+]
