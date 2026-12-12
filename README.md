@@ -1,6 +1,6 @@
-# hackstage-2026-rotar
+# Sylo (Rotar's version)
 
-A second product idea for HackStage 2026 (12–13 December 2026), started from zero.
+A second take on **Sylo** for HackStage 2026 (12–13 December 2026), started from zero.
 **Rotar orchestrates this repo.** Cretzu helps when asked.
 
 The idea: _to be written by Rotar (one paragraph: who it is for, what it does, what the demo shows)._
