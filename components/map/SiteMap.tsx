@@ -11,7 +11,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
 import type { Place, Point, Route, Site, State } from "@/lib/shapes";
 import { COLOUR_HEX, KIND, STATUS, TEAM } from "@/components/labels";
-import { CrowdCanvas, SPREAD } from "@/components/map/CrowdCanvas";
+import { CrowdCanvas } from "@/components/map/CrowdCanvas";
 
 /** The walkable layer: one character per square. '#' blocked, '.' public, 'e' emergency lane, 's' staff only. */
 export type Walkable = { cell: number; cols: number; rows: number; grid: string[] };
@@ -147,7 +147,6 @@ export function SiteMap({
   routes,
   onPickPoint,
   marker,
-  dotsPer = 5,
   focusTeam,
   theme = "light",
   compact = false,
@@ -171,7 +170,7 @@ export function SiteMap({
   onPickPoint?: (p: Point) => void;
   /** A chosen spot to mark. */
   marker?: Point | null;
-  /** How many small dots to draw for each dot the backend sends. The people are the same; they are only drawn finer. */
+  /** No longer used: the crowd is drawn from the people on each square, as many dots as the zoom can show. */
   dotsPer?: number;
   /** A team to mark, so a responder finds itself. In follow mode it is drawn as an arrow. */
   focusTeam?: string | null;
@@ -318,7 +317,7 @@ export function SiteMap({
 
   function zoomAt(factor: number, cx: number, cy: number) {
     setZoom((old) => {
-      const z = Math.min(8, Math.max(1, old.z * factor));
+      const z = Math.min(12, Math.max(1, old.z * factor));
       if (z === 1) return { z: 1, x: 0, y: 0 };
       const k = z / old.z;
       return { z, x: cx - (cx - old.x) * k, y: cy - (cy - old.y) * k };
@@ -401,21 +400,6 @@ export function SiteMap({
       lane: squares(w, (ch) => ch === "e"),
     };
   }, [site]);
-
-  const dots = useMemo(() => {
-    if (!state || dotsPer > 10) return ""; // very many dots are painted on a canvas instead (CrowdCanvas)
-    let d = "";
-    // The extra dots sit around the real one, at a fixed place for each, so they do not flicker.
-    state.dots.forEach((p, i) => {
-      d += `M${p.x.toFixed(1)},${p.y.toFixed(1)}h0`;
-      for (let j = 1; j < dotsPer; j++) {
-        const [ox, oy] = SPREAD[(i * 131 + j * 17) % SPREAD.length];
-        d += `M${(p.x + ox * 14).toFixed(1)},${(p.y + oy * 14).toFixed(1)}h0`;
-      }
-    });
-    return d;
-  }, [state, dotsPer]);
-  const manyDots = dotsPer > 10;
 
   // "Too tight" reports are drawn as one count per place, not as a pin each.
   const cases = (state?.cases ?? []).filter((k) => k.status !== "closed" && k.kind !== "tight");
@@ -505,7 +489,7 @@ export function SiteMap({
       {/* Crowd heat: fields always, other public places only when they fill up.
           A light blur lets neighbouring zones run into each other, like heat, not boxes. */}
       <g filter={`url(#${soft}heat)`}>
-      {(hide?.heat ? [] : site.places).map((p) => {
+      {(hide?.heat || state?.crowd ? [] : site.places).map((p) => {
         const level = state?.level[p.id] ?? 1;
         if (p.type === "arena") {
           return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
@@ -521,22 +505,14 @@ export function SiteMap({
       ))}
     </svg>
 
-    {/* 2. The crowd: redrawn once a second. A few thousand dots are one path; about 100,000 are painted on a canvas. */}
-    <svg viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} width="100%" height="100%" style={{ ...layer, pointerEvents: "none" }} aria-hidden>
-      {manyDots && state && !hide?.dots ? (
-        <foreignObject x={box.x} y={box.y} width={box.w} height={box.h} pointerEvents="none">
-          <CrowdCanvas dots={state.dots} per={dotsPer} box={box} colour={c.dot} />
-        </foreignObject>
-      ) : null}
-      <path
-        d={hide?.dots ? "" : dots}
-        style={compact || manyDots || !dots ? undefined : ({ d: `path("${dots}")`, transition: "d 1s linear" } as React.CSSProperties)}
-        stroke={c.dot}
-        strokeWidth={Math.max(1.2, u * 0.3)}
-        strokeLinecap="round"
-        fill="none"
-      />
-    </svg>
+    {/* 2. The crowd: heat and a label on each crowded patch from far, the people themselves from near. */}
+    {state?.crowd && fit > 0 ? (
+      <CrowdCanvas crowd={state.crowd} box={box} theme={theme} scale={fit * grow} ox={(left - padL) * grow} oy={(top - padT) * grow}
+        zoom={following ? 1 : zoom.z} near={following} heat={!hide?.heat} people={!hide?.dots} teams={state.teams}
+        view={following && hold
+          ? { x: hold.x - size.w / (fit * grow), y: hold.y - size.w / (fit * grow), w: (2 * size.w) / (fit * grow), h: (2 * size.w) / (fit * grow) }
+          : { x: box.x + (-zoom.x / zoom.z - left) / fit, y: box.y + (-zoom.y / zoom.z - top) / fit, w: size.w / (zoom.z * fit), h: size.h / (zoom.z * fit) }} />
+    ) : null}
 
     {/* 3. Everything that moves or can be touched. */}
     <svg

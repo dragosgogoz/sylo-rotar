@@ -1,73 +1,348 @@
 "use client";
 
-// The simulated crowd, painted on a canvas over the ground of the site map.
+// The simulated crowd, drawn over the ground of the site map.
+//
+// The backend sends how many people stand on each 10 m square. From far away
+// that is drawn as heat, calm to packed, with one small label on each crowded
+// patch saying about how many people are in it. Zoomed in, the heat fades and
+// the people themselves appear: as many dots as the square holds, each at a
+// spot that is always the same for that dot, so nothing flickers.
 
-import { useEffect, useRef } from "react";
-import type { Point } from "@/lib/shapes";
+import { useEffect, useMemo, useRef } from "react";
+import { unpackPeople } from "@/lib/pack";
+import type { CrowdState, Point } from "@/lib/shapes";
 
-/** Fixed offsets inside a circle of radius 1, made once, for spreading the drawn dots around a real one. */
-export const SPREAD: [number, number][] = (() => {
-  const list: [number, number][] = [];
-  let seed = 12345;
-  const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  for (let i = 0; i < 4093; i++) {
-    const angle = next() * Math.PI * 2;
-    const far = Math.sqrt(next());
-    list.push([Math.cos(angle) * far, Math.sin(angle) * far]);
+type Box = { x: number; y: number; w: number; h: number };
+type Theme = "light" | "dark";
+
+/** Screen pixels per metre at which the people start to show, and at which the heat has made way for them. */
+const PEOPLE_FROM = 1.6;
+const PEOPLE_FULL = 3;
+/** A patch gets a label when its squares hold more than this many people per square metre... */
+const CROWDED = 2;
+/** ...and it has at least this many squares and people. */
+const PATCH_SQUARES = 4;
+const PATCH_PEOPLE = 1500;
+/** No more dots than this in one picture; past it every square shows the same share of its people. */
+const MOST_DOTS = 140_000;
+
+/** The legend's colours, calm to packed, with the people per square metre at which each is reached. */
+const RAMP: { [T in Theme]: { at: number; rgb: [number, number, number]; alpha: number }[] } = {
+  dark: [
+    { at: 0.08, rgb: [34, 64, 46], alpha: 0 },
+    { at: 0.3, rgb: [44, 96, 62], alpha: 0.7 },
+    { at: 0.75, rgb: [138, 122, 42], alpha: 0.8 },
+    { at: 1.5, rgb: [176, 100, 42], alpha: 0.85 },
+    { at: 3, rgb: [201, 72, 31], alpha: 0.9 },
+    { at: 4.6, rgb: [224, 36, 36], alpha: 0.95 },
+  ],
+  light: [
+    { at: 0.08, rgb: [207, 232, 201], alpha: 0 },
+    { at: 0.3, rgb: [207, 232, 201], alpha: 0.8 },
+    { at: 0.75, rgb: [253, 226, 114], alpha: 0.85 },
+    { at: 1.5, rgb: [253, 169, 79], alpha: 0.9 },
+    { at: 3, rgb: [244, 98, 42], alpha: 0.9 },
+    { at: 4.6, rgb: [200, 30, 30], alpha: 0.95 },
+  ],
+};
+const DOT: { [T in Theme]: string } = { dark: "#eef1f7", light: "#171b26" };
+
+/** The colour for a number of people per square metre: [red, green, blue, alpha], each 0 to 255. */
+function heatOf(theme: Theme, density: number, out: Uint8ClampedArray, at: number) {
+  const ramp = RAMP[theme];
+  let i = 1;
+  while (i < ramp.length - 1 && density > ramp[i].at) i += 1;
+  const a = ramp[i - 1];
+  const b = ramp[i];
+  const t = Math.min(1, Math.max(0, (density - a.at) / (b.at - a.at)));
+  out[at] = a.rgb[0] + (b.rgb[0] - a.rgb[0]) * t;
+  out[at + 1] = a.rgb[1] + (b.rgb[1] - a.rgb[1]) * t;
+  out[at + 2] = a.rgb[2] + (b.rgb[2] - a.rgb[2]) * t;
+  out[at + 3] = 255 * (a.alpha + (b.alpha - a.alpha) * t);
+}
+
+/** People per square metre on each square, softened a little so the heat has no hard square edges. */
+function softened(people: Uint16Array, cols: number, rows: number, metres: number): Float32Array {
+  let from = new Float32Array(people.length);
+  for (let i = 0; i < people.length; i++) from[i] = people[i] / metres;
+  let to = new Float32Array(people.length);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let sum = 0;
+        let n = 0;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const rr = r + dr;
+            const cc = c + dc;
+            if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+            const weight = dr === 0 && dc === 0 ? 4 : dr === 0 || dc === 0 ? 2 : 1;
+            sum += from[rr * cols + cc] * weight;
+            n += weight;
+          }
+        }
+        to[r * cols + c] = sum / n;
+      }
+    }
+    [from, to] = [to, from];
   }
-  return list;
-})();
+  return from;
+}
 
-/**
- * The crowd painted on a canvas: for very many dots (about 100,000), which an
- * SVG path cannot redraw every second. Ten times a second each dot is drawn a
- * little further between its last two positions, so the crowd flows.
- */
-export function CrowdCanvas({ dots, per, box, colour }: { dots: Point[]; per: number; box: { x: number; y: number; w: number; h: number }; colour: string }) {
-  const canvas = useRef<HTMLCanvasElement | null>(null);
-  const from = useRef<Point[]>([]);
-  const to = useRef<Point[]>([]);
-  const since = useRef(0);
+type Patch = { key: string; x: number; y: number; people: number; packed: boolean };
 
+/** The crowded patches: squares over the mark that touch each other, as one patch each. */
+function patches(people: Uint16Array, cols: number, rows: number, cell: number): Patch[] {
+  const over = CROWDED * cell * cell;
+  const seen = new Uint8Array(people.length);
+  const found: Patch[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < people.length; start++) {
+    if (seen[start] || people[start] <= over) continue;
+    let squares = 0;
+    let all = 0;
+    let sx = 0;
+    let sy = 0;
+    let most = 0;
+    seen[start] = 1;
+    stack.push(start);
+    while (stack.length > 0) {
+      const at = stack.pop()!;
+      const n = people[at];
+      const col = at % cols;
+      const row = (at - col) / cols;
+      squares += 1;
+      all += n;
+      sx += n * (col + 0.5) * cell;
+      sy += n * (row + 0.5) * cell;
+      if (n > most) most = n;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const c = col + dc;
+        const r = row + dr;
+        if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+        const to = r * cols + c;
+        if (seen[to] || people[to] <= over) continue;
+        seen[to] = 1;
+        stack.push(to);
+      }
+    }
+    if (squares < PATCH_SQUARES || all < PATCH_PEOPLE) continue;
+    const x = sx / all;
+    const y = sy / all;
+    // Named by where it is, roughly, so a patch keeps its label while it grows or drifts.
+    found.push({ key: `${Math.round(x / 60)}:${Math.round(y / 60)}`, x, y, people: all, packed: most > 4 * cell * cell });
+  }
+  const used = new Set<string>();
+  for (const patch of found) {
+    while (used.has(patch.key)) patch.key += "+";
+    used.add(patch.key);
+  }
+  return found;
+}
+
+// Where each person of a square stands: a sequence that fills a square evenly however many of it are used,
+// so 30 people are spread as evenly as 300, and adding one never moves the others.
+const SPOTS = 600;
+const SPOT_X = new Float32Array(SPOTS);
+const SPOT_Y = new Float32Array(SPOTS);
+for (let i = 0; i < SPOTS; i++) {
+  SPOT_X[i] = (0.5 + (i + 1) * 0.7548776662466927) % 1;
+  SPOT_Y[i] = (0.5 + (i + 1) * 0.5698402909980532) % 1;
+}
+
+/** A number from 0 to 1 that is always the same for the same square. */
+function chance(square: number, salt: number): number {
+  let n = Math.imul(square + 1, 374761393) ^ Math.imul(salt + 1, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+export function CrowdCanvas({
+  crowd, box, theme, scale, ox, oy, zoom, view, near = false, heat = true, people = true, teams,
+}: {
+  crowd: CrowdState;
+  /** The part of the plan the map shows, in metres. */
+  box: Box;
+  theme: Theme;
+  /** Pixels per metre of this layer, before the camera's zoom. */
+  scale: number;
+  /** Where the corner of `box` sits in this layer, in pixels. */
+  ox: number;
+  oy: number;
+  /** The camera's zoom. */
+  zoom: number;
+  /** The part of the plan on the screen now, in metres. */
+  view: Box;
+  /** Always draw the people (a responder walking through them). */
+  near?: boolean;
+  heat?: boolean;
+  people?: boolean;
+  /** Where the teams are: in a loose crowd the people right next to a team give it a little room. */
+  teams?: Point[];
+}) {
+  const { cell, cols, rows } = crowd;
+  const counts = useMemo(() => unpackPeople(crowd.people, cols * rows), [crowd.people, cols, rows]);
+  const marks = useMemo(() => patches(counts, cols, rows, cell), [counts, cols, rows, cell]);
+
+  const perMetre = scale * zoom;
+  const mix = !people ? 0 : near ? 1 : Math.min(1, Math.max(0, (perMetre - PEOPLE_FROM) / (PEOPLE_FULL - PEOPLE_FROM)));
+
+  // --- Heat: one pixel a square, stretched smooth by the browser, eased from the last second to this one.
+  const heatCanvas = useRef<HTMLCanvasElement | null>(null);
+  const heatFrom = useRef<Float32Array | null>(null);
+  const heatTo = useRef<Float32Array | null>(null);
+  const heatSince = useRef(0);
+  const heatNow = useRef<Float32Array | null>(null);
   useEffect(() => {
-    // Start each move from where the dots are drawn now.
-    from.current = to.current.length === dots.length ? to.current : dots;
-    to.current = dots;
-    since.current = performance.now();
-  }, [dots]);
-
+    const next = softened(counts, cols, rows, cell * cell);
+    heatFrom.current = heatNow.current && heatNow.current.length === next.length ? heatNow.current.slice() : next;
+    heatTo.current = next;
+    heatSince.current = performance.now();
+  }, [counts, cols, rows, cell]);
   useEffect(() => {
-    const el = canvas.current;
+    const el = heatCanvas.current;
     const ctx = el?.getContext("2d");
-    if (!el || !ctx) return;
-    const WIDTH = 1500;
-    el.width = WIDTH;
-    el.height = Math.round((WIDTH * box.h) / box.w);
-    const scale = WIDTH / box.w;
-    const reach = 34 * scale;
+    if (!el || !ctx || !heat) return;
+    el.width = cols;
+    el.height = rows;
+    const image = ctx.createImageData(cols, rows);
+    let done = false;
     const paint = () => {
-      const a = from.current;
-      const b = to.current;
-      const t = Math.min(1, (performance.now() - since.current) / 1000);
+      const from = heatFrom.current;
+      const to = heatTo.current;
+      if (!from || !to || to.length !== cols * rows) return;
+      const t = Math.min(1, (performance.now() - heatSince.current) / 1000);
+      if (t >= 1 && done) return;
+      done = t >= 1;
+      const now = heatNow.current && heatNow.current.length === to.length ? heatNow.current : (heatNow.current = new Float32Array(to.length));
+      for (let i = 0; i < to.length; i++) {
+        now[i] = from[i] + (to[i] - from[i]) * t;
+        heatOf(theme, now[i], image.data, i * 4);
+      }
+      ctx.putImageData(image, 0, 0);
+    };
+    const restart = () => { done = false; paint(); };
+    restart();
+    const timer = setInterval(() => { if (performance.now() - heatSince.current < 1200) done = false; paint(); }, 125);
+    return () => clearInterval(timer);
+  }, [cols, rows, theme, heat]);
+
+  // --- People: only the part of the plan on the screen, at the screen's own sharpness.
+  const dotCanvas = useRef<HTMLCanvasElement | null>(null);
+  const live = useRef({ counts, view, perMetre, teams, mix });
+  useEffect(() => {
+    live.current = { counts, view, perMetre, teams, mix };
+  });
+  // The stretch of the plan the canvas covers: the screen and a margin, on whole squares, inside the grid.
+  const cover = useMemo(() => {
+    const pad = Math.max(view.w, view.h) * 0.15;
+    const c0 = Math.max(0, Math.floor((view.x - pad) / cell));
+    const r0 = Math.max(0, Math.floor((view.y - pad) / cell));
+    const c1 = Math.min(cols, Math.ceil((view.x + view.w + pad) / cell));
+    const r1 = Math.min(rows, Math.ceil((view.y + view.h + pad) / cell));
+    return { c0, r0, c1: Math.max(c0, c1), r1: Math.max(r0, r1) };
+  }, [view.x, view.y, view.w, view.h, cell, cols, rows]);
+  const shown = mix > 0;
+  useEffect(() => {
+    const el = dotCanvas.current;
+    const ctx = el?.getContext("2d");
+    if (!el || !ctx || !shown) return;
+    const { c0, r0, c1, r1 } = cover;
+    const wide = (c1 - c0) * cell;
+    const high = (r1 - r0) * cell;
+    if (wide <= 0 || high <= 0) return;
+    // Canvas pixels per metre: what the screen shows, but never a canvas too large to paint ten times a second.
+    const sharp = Math.min(window.devicePixelRatio || 1, 2);
+    const k = Math.min(perMetre * sharp, 2600 / Math.max(wide, high));
+    el.width = Math.max(1, Math.round(wide * k));
+    el.height = Math.max(1, Math.round(high * k));
+    const size = Math.max(1.3 * (k / perMetre), 0.42 * k); // a person is about 0.4 m across; never under a pixel and a bit
+    const room = Math.max(4, ((cell * k) / (size * 1.25)) ** 2); // dots that fit in a square without touching
+    const start = performance.now();
+
+    const paint = () => {
+      const { counts: n, teams: crews } = live.current;
+      const t = (performance.now() - start) / 1000;
       ctx.clearRect(0, 0, el.width, el.height);
-      ctx.fillStyle = colour;
-      // Each dot is faint, so the picture reads like real density: calm ground is a light sprinkle,
-      // and only where people stand shoulder to shoulder do the dots pile up into a dark mass.
-      ctx.globalAlpha = 0.42;
-      for (let i = 0; i < b.length; i++) {
-        const x = ((a[i].x + (b[i].x - a[i].x) * t) - box.x) * scale;
-        const y = ((a[i].y + (b[i].y - a[i].y) * t) - box.y) * scale;
-        ctx.fillRect(x, y, 1.4, 1.4);
-        for (let j = 1; j < per; j++) {
-          const o = SPREAD[(i * 131 + j * 17) % SPREAD.length];
-          ctx.fillRect(x + o[0] * reach, y + o[1] * reach, 1.4, 1.4);
+      ctx.fillStyle = DOT[theme];
+      // If the picture would hold too many dots, every square shows the same share of its people.
+      let wanted = 0;
+      for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) wanted += Math.min(n[r * cols + c], room, SPOTS);
+      const share = wanted > MOST_DOTS ? MOST_DOTS / wanted : 1;
+      for (let r = r0; r < r1; r++) {
+        for (let c = c0; c < c1; c++) {
+          const square = r * cols + c;
+          const here = n[square];
+          if (here === 0) continue;
+          const draw = Math.max(1, Math.round(Math.min(here, room, SPOTS) * share));
+          const density = here / (cell * cell);
+          // Where not everyone can be drawn, the dots that are drawn are stronger.
+          ctx.globalAlpha = Math.min(1, 0.5 + 0.12 * density + 0.12 * Math.min(3, here / draw - 1));
+          const shiftX = chance(square, 1);
+          const shiftY = chance(square, 2);
+          const phase = chance(square, 3) * 6.283;
+          // Standing people sway a little; shoulder to shoulder they hardly can.
+          const sway = density > 3.5 ? 0.06 : density > 1.5 ? 0.15 : 0.28;
+          // In a loose crowd the people right beside a team step back a pace. In a packed one nobody can.
+          let crew: Point | null = null;
+          if (crews && density < 1.5) {
+            for (const one of crews) {
+              if (Math.abs(one.x - (c + 0.5) * cell) < cell && Math.abs(one.y - (r + 0.5) * cell) < cell) crew = one;
+            }
+          }
+          for (let i = 0; i < draw; i++) {
+            let x = (c + ((SPOT_X[i] + shiftX) % 1)) * cell + sway * Math.sin(t * 0.7 + phase + i * 2.4);
+            let y = (r + ((SPOT_Y[i] + shiftY) % 1)) * cell + sway * Math.cos(t * 0.55 + phase + i * 1.7);
+            if (crew) {
+              const dx = x - crew.x;
+              const dy = y - crew.y;
+              const gap = Math.hypot(dx, dy);
+              if (gap < 1.2 && gap > 0.01) {
+                x = crew.x + (dx / gap) * 1.2;
+                y = crew.y + (dy / gap) * 1.2;
+              }
+            }
+            ctx.fillRect((x - c0 * cell) * k - size / 2, (y - r0 * cell) * k - size / 2, size, size);
+          }
         }
       }
     };
     paint();
-    const timer = setInterval(paint, 100);
+    const timer = setInterval(paint, 140);
     return () => clearInterval(timer);
-  }, [per, box.x, box.y, box.w, box.h, colour]);
+  }, [shown, cover, perMetre, cell, cols, theme]);
 
-  return <canvas ref={canvas} style={{ width: "100%", height: "100%", display: "block" }} />;
+  const place = (x: number, y: number) => ({ left: ox + (x - box.x) * scale, top: oy + (y - box.y) * scale });
+  return (
+    <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }} aria-hidden>
+      {heat ? (
+        <canvas ref={heatCanvas} style={{
+          position: "absolute", ...place(0, 0), width: cols * cell * scale, height: rows * cell * scale,
+          opacity: 1 - 0.65 * mix, transition: "opacity 300ms ease",
+        }} />
+      ) : null}
+      {shown ? (
+        <canvas ref={dotCanvas} style={{
+          position: "absolute", ...place(cover.c0 * cell, cover.r0 * cell),
+          width: (cover.c1 - cover.c0) * cell * scale, height: (cover.r1 - cover.r0) * cell * scale,
+          opacity: mix, transition: "opacity 300ms ease",
+        }} />
+      ) : null}
+      {heat && mix < 1 ? marks.map((patch) => (
+        <div key={patch.key} style={{
+          position: "absolute", ...place(patch.x, patch.y), opacity: 1 - mix,
+          transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+          transition: "left 1s linear, top 1s linear, opacity 300ms ease, transform 160ms ease-out",
+          display: "flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+          padding: "3px 8px 3px 6px", borderRadius: 999, fontSize: 11, fontWeight: 600, lineHeight: 1.2,
+          color: theme === "dark" ? "#e8ebf2" : "#171b26",
+          background: theme === "dark" ? "rgba(11,14,20,0.82)" : "rgba(255,255,255,0.9)",
+          boxShadow: `0 0 0 1px ${theme === "dark" ? "rgba(255,255,255,0.16)" : "rgba(23,27,38,0.18)"}, 0 4px 14px rgba(0,0,0,0.35)`,
+        }}>
+          <span style={{ width: 7, height: 7, borderRadius: 999, background: patch.packed ? "#e02424" : "#c9481f" }} />
+          ≈ {(Math.round(patch.people / 100) * 100).toLocaleString("en-US")}
+        </div>
+      )) : null}
+    </div>
+  );
 }
