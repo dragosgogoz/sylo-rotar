@@ -1,18 +1,20 @@
 "use client";
 
-// The admin page ("Sylo Control"): what the organisers see. A dark command
-// centre: the live map fills the screen; the calls float over its left edge,
-// warnings and teams over its right. The test tools sit in a panel that opens
-// from the header.
+// The admin page ("Sylo Control"): what the organisers see. The live map is the
+// whole screen. Everything else floats over it as glass: who we are (top left),
+// one sentence that says how things stand (top centre), the calls (left, only
+// when there are any), and a dock (bottom centre) that opens teams, warnings,
+// layers, the participant code and the test tools.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { ChevronDown, ChevronLeft, ChevronRight, MapPinPlus, QrCode, RotateCcw, SlidersHorizontal, TriangleAlert, UsersRound, X } from "lucide-react";
+import { ChevronDown, Layers, MapPinPlus, QrCode, RotateCcw, SlidersHorizontal, TriangleAlert, UsersRound, X, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import type { Case, CaseKind, Route, State, Team, TeamKind } from "@/lib/shapes";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { usePoll } from "@/components/usePoll";
 import { assignCase, getSite, openCase, setStatus, sim } from "@/components/api";
@@ -24,19 +26,43 @@ const DOTS_PER = 67;
 
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 
+type DockItem = "teams" | "warnings" | "layers" | "code" | "sim";
+type Tone = "calm" | "attention" | "critical";
+const TONE: { [T in Tone]: { dot: string; ring: string } } = {
+  calm: { dot: "#16c253", ring: "rgba(255,255,255,0.09)" },
+  attention: { dot: "#ffb020", ring: "rgba(255,176,32,0.45)" },
+  critical: { dot: "#ff5a4d", ring: "rgba(255,90,77,0.6)" },
+};
+
+/** The one look of everything that floats over the map. */
+const GLASS = "border border-white/[0.09] bg-[#10141d]/75 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl";
+const LABEL = "pb-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#7b869c]";
+const FIELD = "h-8 rounded-lg border border-white/10 bg-white/[0.06] px-2 text-sm text-[#e8ebf2] outline-none focus-visible:border-white/40";
+const QUIET = "border-white/10 bg-white/[0.04] text-[#e8ebf2] hover:bg-white/10 hover:text-white";
+
 export default function Hub() {
   const [site, setSite] = useState<SiteWithGround | null>(null);
   const { data: state, error } = usePoll<State>("/api/state");
   const [picked, setPicked] = useState<string | null>(null);
+  const [pickedTeam, setPickedTeam] = useState<string | null>(null);
   const [code, setCode] = useState<{ title: string; path: string } | null>(null);
-  // What is folded away: the two side panels, the full team list, the test tools.
-  const [callsOpen, setCallsOpen] = useState(true);
-  const [siteOpen, setSiteOpen] = useState(true);
+  const [dock, setDock] = useState<DockItem | null>(null);
   const [allTeams, setAllTeams] = useState(false);
-  const [tools, setTools] = useState(false);
+  const [legend, setLegend] = useState(false);
+  const [closedOpen, setClosedOpen] = useState(false);
+  const [hide, setHide] = useState({ dots: false, heat: false, poles: false, staff: false });
 
   useEffect(() => {
     getSite().then(setSite).catch(() => {});
+  }, []);
+
+  // The width of the window, to keep the map clear of the calls when the screen is narrow.
+  const [view, setView] = useState({ w: 1600, h: 900 });
+  useEffect(() => {
+    const measure = () => setView({ w: window.innerWidth, h: window.innerHeight });
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
   }, []);
 
   const placeName = useMemo(() => {
@@ -65,7 +91,6 @@ export default function Hub() {
   }, [state]);
   const closed = (state?.cases ?? []).filter((c) => c.status === "closed" && c.kind !== "tight");
   const pickedCase = live.find((c) => c.id === picked) ?? null;
-  const routed = pickedCase && pickedCase.team ? pickedCase.id : null;
   // The route of every case with a team on the way, asked again each second.
   const onTheWay = live.filter((c) => c.status === "assigned").map((c) => c.id).join(",");
   const [routes, setRoutes] = useState<Route[]>([]);
@@ -85,7 +110,7 @@ export default function Hub() {
       clearInterval(timer);
     };
   }, [onTheWay]);
-  const route = routes.find((r) => r.case === routed) ?? null;
+  const routeOf = (id: string) => routes.find((r) => r.case === id) ?? null;
 
   // Test tools: start or end a set, pack a zone by tapping it on the map, reset.
   const [packing, setPacking] = useState(false);
@@ -107,9 +132,11 @@ export default function Hub() {
     // Each test call is its own made-up phone, so several can be open at once.
     const answer = await openCase(testKind, `test-${Date.now().toString(36)}`, p);
     if (answer.ok) {
-      toast.success(`Test call placed: ${KIND[testKind].short}. Send a team from its card.`);
+      toast.success(`Test call placed: ${KIND[testKind].short}`);
+      setPickedTeam(null);
       setPicked(answer.data.id);
       setTestKind(null);
+      setDock(null); // the tools step aside, so the new call and its pin have the screen
     } else toast.error(answer.error);
   }
 
@@ -120,7 +147,7 @@ export default function Hub() {
     simulate({ action: "surge", place: place.id }, `Packing ${place.name}`);
   }
 
-  const teams = state?.teams ?? [];
+  const teams = useMemo(() => state?.teams ?? [], [state]);
   const teamName = (id: string | null) => teams.find((t) => t.id === id)?.name ?? id ?? "";
 
   async function assign(c: Case, team: string) {
@@ -144,119 +171,222 @@ export default function Hub() {
 
   const busy = teams.filter((t) => t.status !== "free");
   const caseOf = (id: string | null) => (state?.cases ?? []).find((c) => c.id === id) ?? null;
-  const toolsOn = tools || packing || testKind !== null;
+  const armed = packing || testKind !== null; // a test tool is waiting for a tap on the map
+  const warnings = useMemo(() => state?.warnings ?? [], [state]);
+
+  function pickCase(id: string | null) {
+    setPickedTeam(null);
+    setPicked(id);
+  }
+  function openDock(item: DockItem) {
+    if (dock === item) {
+      setDock(null);
+      setPacking(false);
+      setTestKind(null);
+    } else {
+      setDock(item);
+      if (item !== "sim") {
+        setPacking(false);
+        setTestKind(null);
+      }
+    }
+  }
+
+  // A call that has just come in is brought forward by itself, unless the admin is busy with something else.
+  const known = useRef<Set<string> | null>(null);
+  const liveIds = live.map((c) => c.id).join(",");
+  useEffect(() => {
+    if (!state) return;
+    const ids = liveIds ? liveIds.split(",") : [];
+    const before = known.current;
+    known.current = new Set(ids);
+    if (!before) return;
+    const fresh = ids.find((id) => !before.has(id));
+    if (fresh && !picked && !pickedTeam && !armed) setPicked(fresh);
+  }, [liveIds, state, picked, pickedTeam, armed]);
+
+  // A zone that has just been warned about is said out loud in the sentence at the top, for a few seconds.
+  const warned = useRef<Set<string> | null>(null);
+  const warnedIds = warnings.map((w) => w.place).join(",");
+  const [flash, setFlash] = useState<string | null>(null);
+  useEffect(() => {
+    if (!state) return;
+    const ids = warnedIds ? warnedIds.split(",") : [];
+    const before = warned.current;
+    warned.current = new Set(ids);
+    if (!before) return;
+    const fresh = ids.find((id) => !before.has(id));
+    if (!fresh) return;
+    setFlash(fresh);
+    const timer = setTimeout(() => setFlash(null), 7000);
+    return () => clearTimeout(timer);
+  }, [warnedIds, state]);
+
+  // Esc closes what is open, innermost first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (code) setCode(null);
+      else if (armed) {
+        setPacking(false);
+        setTestKind(null);
+      } else if (dock) setDock(null);
+      else if (legend) setLegend(false);
+      else {
+        setPicked(null);
+        setPickedTeam(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [code, armed, dock, legend]);
+
+  // --- The sentence at the top ----------------------------------------------
+  const waiting = live.filter((c) => c.status === "open" && c.team_kind);
+  const forRoom = live.filter((c) => c.status === "open" && !c.team_kind);
+  const going = live.filter((c) => c.status === "assigned");
+  const withPerson = live.filter((c) => c.status === "with_person");
+  const headline: { tone: Tone; text: string } = (() => {
+    if (error && !state) return { tone: "critical", text: "No connection to the server" };
+    if (!state) return { tone: "calm", text: "Connecting" };
+    if (flash) return { tone: "critical", text: `Crowd warning · ${placeName(flash)}` };
+    if (waiting.length > 0) {
+      const text = waiting.length === 1 ? `1 call waiting for a team · ${placeName(waiting[0].place)}` : `${waiting.length} calls waiting for a team`;
+      return { tone: waiting.some((c) => c.urgency === 1) ? "critical" : "attention", text };
+    }
+    if (warnings.length > 0) {
+      return { tone: "attention", text: warnings.length === 1 ? `Crowd warning · ${placeName(warnings[0].place)}` : `${warnings.length} crowd warnings · ${placeName(warnings[0].place)} and ${warnings.length - 1} more` };
+    }
+    if (going.length > 0) {
+      const next = Math.min(...going.map((c) => routes.find((r) => r.case === c.id)?.minutes ?? c.minutes ?? Infinity));
+      const arrival = Number.isFinite(next) ? ` · next arrival ${minutesText(next)}` : "";
+      return { tone: "attention", text: `${going.length} team${going.length === 1 ? "" : "s"} on the way${arrival}` };
+    }
+    if (forRoom.length > 0) return { tone: "attention", text: `${forRoom.length} report${forRoom.length === 1 ? "" : "s"} for the control room` };
+    if (tight.length > 0) return { tone: "attention", text: `"Too tight" reports from ${tight.length} zone${tight.length === 1 ? "" : "s"}` };
+    if (withPerson.length > 0) return { tone: "calm", text: `${withPerson.length} team${withPerson.length === 1 ? "" : "s"} with a person · no call waiting` };
+    return { tone: "calm", text: `All calm · ${teams.length - busy.length} teams ready` };
+  })();
+
+  // --- What is pinned to the map ---------------------------------------------
+  const theTeam = teams.find((t) => t.id === pickedTeam) ?? null;
+  const hasStack = live.length > 0 || closed.length > 0;
+  // On a narrow screen the site moves over, so the calls never cover its west edge.
+  const siteWide = Math.min(view.w, (view.h - 148) * 1.13);
+  const stackInset = hasStack ? Math.round(Math.max(0, Math.min(260, 2 * (388 - (view.w - siteWide) / 2)))) : 0;
+
+  const callout = (() => {
+    if (armed || dock) return null; // an open panel or a waiting tool has the floor
+    if (pickedCase) {
+      const c = pickedCase;
+      const kind = KIND[c.kind];
+      const suggested = teams.find((t) => t.id === c.suggested_team);
+      const r = routeOf(c.id);
+      return {
+        x: c.x,
+        y: c.y,
+        node: (
+          <Callout key={c.id} accent={COLOUR_HEX[c.colour]} onClose={() => setPicked(null)}>
+            <div className="font-medium leading-tight">{kind.short}</div>
+            <div className="mt-0.5 truncate text-[13px] text-[#aab3c5]">{placeName(c.place)}</div>
+            {c.status === "open" && c.team_kind ? (
+              suggested ? (
+                <Button size="sm" className="mt-2.5 w-full bg-[#e23d14] text-white hover:bg-[#c93410]" onClick={() => assign(c, suggested.id)}>
+                  Send {suggested.name}
+                </Button>
+              ) : (
+                <div className="mt-2 text-[13px] text-[#ffb020]">No free {TEAM[c.team_kind].label.toLowerCase()} team</div>
+              )
+            ) : null}
+            {c.status === "open" && !c.team_kind ? (
+              <Button size="sm" variant="outline" className={`mt-2.5 w-full ${QUIET}`} onClick={() => close(c)}>Close the report</Button>
+            ) : null}
+            {c.status !== "open" ? (
+              <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-white/10 pt-2 text-[13px]">
+                <span className="truncate">{teamName(c.team)} <span className="text-[#aab3c5]">{c.status === "assigned" ? "on the way" : "with the person"}</span></span>
+                {c.status === "assigned" ? <span className="shrink-0 font-mono tabular-nums text-[#5ee08f]">{minutesText(r?.minutes ?? c.minutes)}</span> : null}
+              </div>
+            ) : null}
+            {r && c.status === "assigned" ? <div className="mt-1 text-[13px] text-[#aab3c5]">Enter from {placeName(r.entry)}</div> : null}
+            {r?.changed_because ? <div className="mt-1 text-[13px] font-medium text-[#ffb020]">{r.changed_because}</div> : null}
+          </Callout>
+        ),
+      };
+    }
+    if (theTeam) {
+      const t = theTeam;
+      const k = caseOf(t.case);
+      return {
+        x: t.x,
+        y: t.y,
+        node: (
+          <Callout key={t.id} accent={TEAM[t.kind].hex} onClose={() => setPickedTeam(null)}>
+            <div className="font-medium leading-tight">{t.name}</div>
+            <div className="mt-0.5 text-[13px] text-[#aab3c5]">
+              {TEAM[t.kind].label} · {t.status === "free" ? `free at ${placeName(t.place)}` : k ? `${KIND[k.kind].short}, ${placeName(k.place)}` : "on a call"}
+            </div>
+            <div className="mt-2.5 flex gap-2">
+              {k && k.status !== "closed" ? (
+                <Button size="sm" variant="outline" className={`flex-1 ${QUIET}`} onClick={() => pickCase(k.id)}>Show the call</Button>
+              ) : null}
+              <Button size="sm" variant="outline" className={`flex-1 ${QUIET}`} onClick={() => setCode({ title: t.name, path: `/team/${t.id}` })}>
+                <QrCode /> Code
+              </Button>
+            </div>
+          </Callout>
+        ),
+      };
+    }
+    return null;
+  })();
+
+  const focus = armed ? null : pickedCase ? { key: `case-${pickedCase.id}`, x: pickedCase.x, y: pickedCase.y, zoom: 2.1, cx: hasStack ? 0.6 : 0.5, cy: 0.52 } : null;
+  const alerts = warnings.length + tight.length;
 
   return (
-    <div
-      className="dark relative h-screen overflow-hidden bg-[#0b0e14] text-[#e8ebf2]"
-      style={{ "--lp": "clamp(280px, 25vw, 372px)", "--rp": "clamp(236px, 20vw, 304px)" } as React.CSSProperties}
-    >
-      <Toaster position="top-center" richColors theme="dark" offset={68} />
+    <div className="dark relative h-screen overflow-hidden bg-[#0b0e14] text-[#e8ebf2] antialiased">
+      <Toaster position="top-center" richColors theme="dark" offset={72} />
 
-      {/* The map: the whole screen under the header. It keeps clear of an open side panel. */}
-      <main
-        className="absolute bottom-0 top-14 transition-[left,right] duration-200"
-        style={{ left: callsOpen ? "calc(var(--lp) + 20px)" : 0, right: siteOpen ? "calc(var(--rp) + 20px)" : 0 }}
-      >
+      {/* The map: the whole screen. */}
+      <div className="absolute inset-0">
         {site ? (
-          <SiteMap site={site} state={state} routes={routes} selectedCase={picked} theme="dark"
-            onSelectCase={packing || testKind ? undefined : (id) => setPicked(picked === id ? null : id)}
+          <SiteMap site={site} state={state} routes={routes} selectedCase={picked} theme="dark" chrome="glass"
+            inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide}
+            onSelectCase={armed ? undefined : (id) => pickCase(picked === id ? null : id)}
+            onSelectTeam={armed ? undefined : (id) => { setPicked(null); setPickedTeam(pickedTeam === id ? null : id); }}
             onPickPoint={testKind ? testCallAt : packing ? packAt : undefined} dotsPer={DOTS_PER} className="h-full w-full" />
         ) : (
-          <div className="grid h-full place-items-center text-[#aab3c5]">Loading the site…</div>
+          <div className="grid h-full place-items-center text-sm text-[#7b869c]">Loading the site</div>
         )}
-        <Legend perDot={(state?.people_per_dot ?? 100) / DOTS_PER} />
+      </div>
 
-        {route && pickedCase ? (
-          <div className={`absolute max-w-sm rounded-xl border border-white/10 bg-[#141925]/95 px-3.5 py-2.5 text-sm shadow-lg shadow-black/40 ${callsOpen ? "left-3" : "left-36"} ${toolsOn ? "top-[4.5rem]" : "top-3"}`}>
-            <div className="font-semibold">{teamName(route.team)} → {placeName(route.zone)}</div>
-            <div className="text-[#aab3c5]">{minutesText(route.minutes)} · enter from {placeName(route.entry)}</div>
-            {route.changed_because ? <div className="mt-1 font-medium text-[#ffb020]">{route.changed_because}</div> : null}
-          </div>
-        ) : null}
+      {/* Who we are */}
+      <div className={`absolute left-4 top-4 z-20 flex h-11 items-center gap-3 rounded-2xl pl-2 pr-3.5 ${GLASS}`}>
+        <span className="grid size-7 place-items-center rounded-lg bg-[#e23d14] text-sm font-semibold text-white">S</span>
+        <span className="whitespace-nowrap text-sm font-medium tracking-tight">Sylo Control</span>
+        <span className="h-4 w-px bg-white/10" />
+        <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#aab3c5]">
+          <span className={`size-1.5 rounded-full ${error ? "bg-[#ff5a4d]" : "animate-pulse bg-[#16c253]"}`} /> {error ? "Offline" : "Live"}
+        </span>
+        <span className="font-mono text-[13px] tabular-nums text-[#e8ebf2]">{state ? new Date(state.now).toLocaleTimeString("en-GB") : "--:--:--"}</span>
+        <span className="hidden whitespace-nowrap rounded-md border border-[#ffb020]/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#ffb020] sm:block">Simulated crowd</span>
+      </div>
 
-        {/* Test tools: folded away until asked for. They stay open while one of them waits for a tap on the map. */}
-        {toolsOn ? (
-          <div className="absolute left-1/2 top-3 z-10 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#141925]/95 px-3 py-2 text-sm shadow-lg shadow-black/40">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#ffb020]">Simulation</span>
-            <select value={theStage} onChange={(e) => setStage(e.target.value)} className={FIELD} aria-label="Stage">
-              {stages.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-            <Button size="sm" variant="outline" onClick={() => simulate({ action: "set_starts", stage: theStage }, "The set starts")}>Set starts</Button>
-            <Button size="sm" variant="outline" onClick={() => simulate({ action: "set_ends", stage: theStage }, "The set ends")}>Set ends</Button>
-            <span className="h-5 w-px bg-white/10" />
-            <select value={testKind ?? ""} onChange={(e) => { setTestKind((e.target.value || null) as CaseKind | null); setPacking(false); }}
-              className={testKind ? "h-7 rounded-md border border-[#e23d14] bg-[#e23d14] px-1.5 text-white" : FIELD} aria-label="Place a test call">
-              <option value="">{testKind ? "Cancel the test call" : "Test call…"}</option>
-              <option value="collapsed">Medical: collapsed</option>
-              <option value="hurt">Medical: hurt or sick</option>
-              <option value="unsafe">Security: feels unsafe</option>
-              <option value="lost">Steward: lost someone</option>
-            </select>
-            <Button size="sm" variant={packing ? "default" : "outline"} onClick={() => { setPacking(!packing); setTestKind(null); }}>
-              <UsersRound /> {packing ? "Tap a zone to pack it" : "Pack a zone"}
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => simulate({ action: "reset" }, "Everything is reset")} aria-label="Reset everything">
-              <RotateCcw />
-            </Button>
-            <button className="grid size-7 place-items-center rounded-md text-[#aab3c5] hover:bg-white/10 hover:text-white" aria-label="Close the simulation tools"
-              onClick={() => { setTools(false); setPacking(false); setTestKind(null); }}>
-              <X className="size-4" />
-            </button>
-            {testKind ? (
-              <span className="flex basis-full items-center justify-center gap-1 font-medium text-[#ff9b7d]"><MapPinPlus className="size-4" /> Tap the map where the participant is</span>
-            ) : null}
-          </div>
-        ) : null}
-      </main>
-
-      {/* Header */}
-      <header className="absolute inset-x-0 top-0 z-20 flex h-14 items-center gap-4 border-b border-white/10 bg-[#0b0e14]/90 px-4 backdrop-blur">
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-lg bg-[#e23d14] text-lg font-bold text-white">S</span>
-          <div className="leading-tight">
-            <div className="whitespace-nowrap font-semibold tracking-tight">Sylo Control</div>
-            <div className="hidden whitespace-nowrap text-xs text-[#aab3c5] lg:block">Festival safety operations</div>
-          </div>
-          <span className="ml-1 flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#16c253]/40 bg-[#16c253]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#5ee08f]">
-            <span className={`size-1.5 rounded-full ${error ? "bg-[#ff8f8f]" : "animate-pulse bg-[#16c253]"}`} /> Live
+      {/* How things stand, in one sentence */}
+      <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-center px-4">
+        <div className={`flex h-11 max-w-[min(46vw,640px)] items-center gap-2.5 rounded-2xl px-4 transition-[border-color] duration-300 ${GLASS}`} style={{ borderColor: TONE[headline.tone].ring }} role="status" aria-live="polite">
+          <span className="relative grid size-2 shrink-0 place-items-center">
+            {headline.tone !== "calm" ? <span className="absolute size-2 animate-ping rounded-full opacity-60" style={{ background: TONE[headline.tone].dot }} /> : null}
+            <span className="size-2 rounded-full transition-colors duration-300" style={{ background: TONE[headline.tone].dot }} />
           </span>
-          <span className="whitespace-nowrap rounded-full border border-[#ffb020]/40 bg-[#ffb020]/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#ffb020]">Simulated crowd</span>
+          <span key={headline.text} className="sylo-swap truncate text-sm font-medium">{headline.text}</span>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-4 tabular-nums 2xl:gap-6">
-          <Count label="Open calls" value={live.filter((c) => c.status === "open").length} hot />
-          <Count label="On the way" value={live.filter((c) => c.status === "assigned").length} />
-          <span className="h-7 w-px bg-white/10" />
-          {TEAM_KINDS.map((k) => (
-            <Count key={k} label={`${TEAM[k].plural} free`} value={teams.filter((t) => t.kind === k && t.status === "free").length} />
-          ))}
-          <span className="h-7 w-px bg-white/10" />
-          <Count label="Warnings" value={state?.warnings.length ?? 0} hot />
-          <span className="font-mono text-base text-[#e8ebf2]">{state ? new Date(state.now).toLocaleTimeString("en-GB") : "--:--:--"}</span>
-          <div className="flex items-center gap-1.5">
-            <Button variant="outline" size="sm" aria-label="Participant code" onClick={() => setCode({ title: "Participant page (test: pick your spot)", path: "/?test" })}>
-              <QrCode /> <span className="hidden 2xl:inline">Participant code</span>
-            </Button>
-            <Button variant={toolsOn ? "default" : "ghost"} size="sm" className={toolsOn ? "" : "text-[#7b869c] hover:text-white"}
-              onClick={() => { if (toolsOn) { setTools(false); setPacking(false); setTestKind(null); } else setTools(true); }} aria-label="Simulation tools" aria-expanded={toolsOn}>
-              <SlidersHorizontal /> <span className="hidden 2xl:inline">Simulation</span>
-            </Button>
-          </div>
-        </div>
-      </header>
+      </div>
 
-      {error && !state ? <div className="absolute inset-x-0 top-14 z-20 bg-[#3b1212] px-5 py-2 text-sm text-[#ffb4b4]">{error}</div> : null}
-
-      {/* Calls */}
-      {callsOpen ? (
-        <aside className={`${PANEL} left-3 w-[var(--lp)]`}>
-          <PanelHead title="Calls" count={live.length} hot={live.some((c) => c.status === "open")} onFold={() => setCallsOpen(false)} side="left" />
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
-            {live.length === 0 && tight.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-white/15 px-4 py-6 text-center text-sm text-[#aab3c5]">No open calls.</p>
-            ) : null}
+      {/* Calls: a stack that is only there when there are calls */}
+      {hasStack ? (
+        <div className="pointer-events-none absolute bottom-24 left-4 top-[4.75rem] z-10 flex w-[340px] flex-col">
+          <div className="pointer-events-auto -mr-2 min-h-0 space-y-2 overflow-y-auto pr-2 [scrollbar-width:thin]">
             {live.map((c) => (
               <CaseCard
                 key={c.id}
@@ -265,179 +395,279 @@ export default function Hub() {
                 place={placeName(c.place)}
                 teams={teams}
                 picked={picked === c.id}
-                onPick={() => setPicked(picked === c.id ? null : c.id)}
+                onPick={() => pickCase(picked === c.id ? null : c.id)}
                 onAssign={(team) => assign(c, team)}
                 onClose={() => close(c)}
-                liveMinutes={routes.find((r) => r.case === c.id)?.minutes ?? null}
+                route={routeOf(c.id)}
+                entry={routeOf(c.id) ? placeName(routeOf(c.id)!.entry) : null}
               />
             ))}
-            {tight.length > 0 ? (
-              <div className="pt-2">
-                <div className={LABEL}>&quot;Too tight&quot; reports, by zone</div>
-                <div className="space-y-1.5">
-                  {tight.map((g) => (
-                    <div key={g.place} className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-[#1c2230] px-3 py-2">
-                      <span className={`grid h-8 min-w-8 place-items-center rounded-full px-1.5 text-sm font-bold tabular-nums ${g.reports.length >= 3 ? "bg-[#c81e1e] text-white" : "bg-white/10 text-[#e8ebf2]"}`}>
-                        {g.reports.length}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium">{placeName(g.place)}</div>
-                        <div className="text-xs text-[#aab3c5]">
-                          Crowd level {state?.level[g.place] ?? 1} · first {ago(g.first, state!.now)}
-                        </div>
-                      </div>
-                      <Button size="sm" variant="outline" onClick={() => closeReports(g.place, g.reports)}>Clear</Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
             {closed.length > 0 ? (
-              <div className="pt-2">
-                <div className={LABEL}>Closed in the last 10 minutes</div>
-                {closed.map((c) => (
-                  <div key={c.id} className="flex items-center justify-between gap-2 rounded-md px-1 py-1 text-sm text-[#aab3c5]">
-                    <span className="truncate">{KIND[c.kind].short} · {placeName(c.place)}</span>
-                    <span className="font-mono text-xs text-[#7b869c]">{c.id}</span>
+              <div className={`rounded-2xl text-sm ${GLASS}`}>
+                <button className="flex w-full items-center justify-between px-3.5 py-2 text-[#aab3c5] hover:text-white" onClick={() => setClosedOpen(!closedOpen)} aria-expanded={closedOpen}>
+                  <span>Closed in the last 10 minutes</span>
+                  <ChevronDown className={`size-4 transition-transform duration-200 ${closedOpen ? "rotate-180" : ""}`} />
+                </button>
+                <Fold open={closedOpen}>
+                  <div className="px-3.5 pb-2.5">
+                    {closed.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-2 py-0.5 text-[13px] text-[#aab3c5]">
+                        <span className="truncate">{KIND[c.kind].short} · {placeName(c.place)}</span>
+                        <span className="font-mono text-xs text-[#7b869c]">{c.id}</span>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </Fold>
               </div>
             ) : null}
           </div>
-        </aside>
-      ) : (
-        <FoldedTab side="left" label="Calls" count={live.length} hot={live.some((c) => c.status === "open")} onOpen={() => setCallsOpen(true)} />
-      )}
+        </div>
+      ) : null}
 
-      {/* Site: warnings and teams */}
-      {siteOpen ? (
-        <aside className={`${PANEL} right-3 w-[var(--rp)]`}>
-          <PanelHead title="Crowd warnings" count={state?.warnings.length ?? 0} hot={(state?.warnings.length ?? 0) > 0} onFold={() => setSiteOpen(false)} side="right" />
-          <div className="max-h-[38%] shrink-0 space-y-1.5 overflow-y-auto p-3">
-            {(state?.warnings ?? []).length === 0 ? <p className="text-sm text-[#aab3c5]">No zone is packed.</p> : null}
-            {state?.warnings.map((w) => (
-              <div key={w.place} className="flex items-start gap-2 rounded-md border border-[#c81e1e]/50 bg-[#3b1212] px-2.5 py-1.5 text-sm">
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[#ff8f8f]" />
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{placeName(w.place)}</div>
-                  <div className="text-xs text-[#ffb4b4]">
-                    {w.level >= 5 ? "Packed" : `Level ${w.level}`}
-                    {w.reports > 0 ? ` · ${w.reports} "too tight" report${w.reports === 1 ? "" : "s"}` : ""}
-                  </div>
+      {/* Legend */}
+      <div className="absolute bottom-4 left-4 z-20">
+        {legend ? <Legend perDot={(state?.people_per_dot ?? 100) / DOTS_PER} /> : null}
+        <button onClick={() => setLegend(!legend)} aria-expanded={legend}
+          className={`flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] text-[#aab3c5] transition-colors hover:text-white ${GLASS}`}>
+          <span className="flex">
+            {HEAT.map((h) => <span key={h} className="h-2.5 w-2 first:rounded-l-sm last:rounded-r-sm" style={{ background: h }} />)}
+          </span>
+          Legend
+        </button>
+      </div>
+
+      {/* The dock, and what it opens */}
+      <div className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2">
+        {dock ? (
+          <div className="absolute bottom-[calc(100%+12px)] left-1/2 -translate-x-1/2">
+            {dock === "sim" && armed ? (
+              // A tool is waiting for a tap on the map: the panel steps aside and leaves one line.
+              <div className={`sylo-pop-in flex w-max items-center gap-3 rounded-2xl py-2 pl-4 pr-2 text-sm ${GLASS}`} style={{ borderColor: "rgba(226,61,20,0.6)" }}>
+                <MapPinPlus className="size-4 text-[#ff9b7d]" />
+                <span>{testKind ? `Tap the map where the participant is · ${KIND[testKind].short}` : "Tap a zone to pack it"}</span>
+                <Button size="sm" variant="outline" className={QUIET} onClick={() => { setPacking(false); setTestKind(null); }}>{packing ? "Done" : "Cancel"}</Button>
+              </div>
+            ) : (
+              <div key={dock} className={`sylo-pop-in flex max-h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-2xl ${GLASS} ${POPOVER_WIDTH[dock]}`}>
+                <div className="flex items-center justify-between px-4 pb-2 pt-3.5">
+                  <h2 className="text-sm font-medium">{DOCK.find((d) => d.id === dock)!.title}</h2>
+                  <button className="grid size-6 place-items-center rounded-md text-[#7b869c] hover:bg-white/10 hover:text-white" onClick={() => setDock(null)} aria-label="Close">
+                    <X className="size-4" />
+                  </button>
                 </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex items-center justify-between border-y border-white/10 px-4 py-2">
-            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#aab3c5]">Teams</h2>
-            <span className="text-xs text-[#7b869c]">{teams.length - busy.length} free · {busy.length} out</span>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            {/* One line for each kind of team: how many are free, as a number and a bar. */}
-            <div className="space-y-2">
-              {TEAM_KINDS.map((k) => {
-                const list = teams.filter((t) => t.kind === k);
-                if (list.length === 0) return null;
-                const free = list.filter((t) => t.status === "free").length;
-                const K = TEAM[k];
-                return (
-                  <div key={k} className="flex items-center gap-2.5">
-                    <span className="grid size-7 shrink-0 place-items-center rounded-md text-white" style={{ background: K.hex }}><K.Icon className="size-4" /></span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between text-sm">
-                        <span className="font-medium">{K.plural}</span>
-                        <span className="tabular-nums text-[#aab3c5]"><b className="text-[#e8ebf2]">{free}</b> / {list.length} free</span>
+                <div className="min-h-0 overflow-y-auto px-4 pb-4 [scrollbar-width:thin]">
+                  {dock === "teams" ? (
+                    <>
+                      <div className="space-y-3">
+                        {TEAM_KINDS.map((k) => {
+                          const list = teams.filter((t) => t.kind === k);
+                          if (list.length === 0) return null;
+                          const free = list.filter((t) => t.status === "free").length;
+                          const K = TEAM[k];
+                          return (
+                            <div key={k} className="flex items-center gap-3">
+                              <span className="grid size-8 shrink-0 place-items-center rounded-lg text-white" style={{ background: K.hex }}><K.Icon className="size-4" /></span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-baseline justify-between text-sm">
+                                  <span>{K.plural}</span>
+                                  <span className="tabular-nums text-[#aab3c5]"><span className="text-[#e8ebf2]">{free}</span> of {list.length} free</span>
+                                </div>
+                                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
+                                  <div className="h-full rounded-full bg-[#16c253] transition-[width] duration-500" style={{ width: `${(free / list.length) * 100}%` }} />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                      <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
-                        <div className="h-full rounded-full bg-[#16c253] transition-[width] duration-500" style={{ width: `${(free / list.length) * 100}%` }} />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                      {busy.length > 0 ? (
+                        <div className="mt-4">
+                          <div className={LABEL}>Out on a call</div>
+                          {busy.map((t) => {
+                            const k = caseOf(t.case);
+                            return <TeamRow key={t.id} t={t} note={k ? `${KIND[k.kind].short} · ${placeName(k.place)}` : t.case ?? ""} onCode={() => setCode({ title: t.name, path: `/team/${t.id}` })} />;
+                          })}
+                        </div>
+                      ) : null}
+                      <button className="mt-4 flex w-full items-center justify-between rounded-lg border border-white/10 px-3 py-2 text-sm text-[#aab3c5] transition-colors hover:bg-white/5 hover:text-white"
+                        onClick={() => setAllTeams(!allTeams)} aria-expanded={allTeams}>
+                        <span>{allTeams ? "Hide the team list" : `All ${teams.length} teams and their codes`}</span>
+                        <ChevronDown className={`size-4 transition-transform duration-200 ${allTeams ? "rotate-180" : ""}`} />
+                      </button>
+                      <Fold open={allTeams}>
+                        <div className="pt-3">
+                          {TEAM_KINDS.map((k) => {
+                            const list = teams.filter((t) => t.kind === k);
+                            if (list.length === 0) return null;
+                            return (
+                              <div key={k} className="mb-2">
+                                <div className={LABEL}>{TEAM[k].plural}</div>
+                                {list.map((t) => (
+                                  <TeamRow key={t.id} t={t} note={t.status === "free" ? "free" : t.case ?? ""} onCode={() => setCode({ title: t.name, path: `/team/${t.id}` })} />
+                                ))}
+                              </div>
+                            );
+                          })}
+                          <Link href="/team" target="_blank" className="text-sm text-[#aab3c5] underline underline-offset-2 hover:text-white">All responder pages</Link>
+                        </div>
+                      </Fold>
+                    </>
+                  ) : null}
 
-            {busy.length > 0 ? (
-              <div className="mt-4">
-                <div className={LABEL}>Out on a call</div>
-                {busy.map((t) => {
-                  const k = caseOf(t.case);
-                  return <TeamRow key={t.id} t={t} note={k ? `${KIND[k.kind].short} · ${placeName(k.place)}` : t.case ?? ""} onCode={() => setCode({ title: t.name, path: `/team/${t.id}` })} />;
-                })}
-              </div>
-            ) : null}
-
-            <button className="mt-4 flex w-full items-center justify-between rounded-md border border-white/10 px-2.5 py-1.5 text-sm text-[#aab3c5] hover:bg-white/5 hover:text-white"
-              onClick={() => setAllTeams(!allTeams)} aria-expanded={allTeams}>
-              <span>{allTeams ? "Hide the team list" : `All ${teams.length} teams and their codes`}</span>
-              <ChevronDown className={`size-4 transition-transform ${allTeams ? "rotate-180" : ""}`} />
-            </button>
-            {allTeams ? (
-              <div className="mt-2">
-                {TEAM_KINDS.map((k) => {
-                  const list = teams.filter((t) => t.kind === k);
-                  if (list.length === 0) return null;
-                  return (
-                    <div key={k} className="mb-2">
-                      <div className={LABEL}>{TEAM[k].plural}</div>
-                      {list.map((t) => (
-                        <TeamRow key={t.id} t={t} note={t.status === "free" ? "free" : t.case ?? ""} onCode={() => setCode({ title: t.name, path: `/team/${t.id}` })} />
+                  {dock === "warnings" ? (
+                    <div className="space-y-2">
+                      {alerts === 0 ? <p className="py-1 text-sm text-[#aab3c5]">No zone is packed and nobody has reported a tight spot.</p> : null}
+                      {warnings.map((w) => (
+                        <div key={w.place} className="flex items-start gap-2.5 rounded-xl border border-[#ff5a4d]/30 bg-[#ff5a4d]/10 px-3 py-2 text-sm">
+                          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-[#ff8f8f]" />
+                          <div className="min-w-0">
+                            <div className="truncate">{placeName(w.place)}</div>
+                            <div className="text-[13px] text-[#ffb4b4]">
+                              {w.level >= 5 ? "Packed" : `Level ${w.level}`}
+                              {w.reports > 0 ? ` · ${w.reports} "too tight" report${w.reports === 1 ? "" : "s"}` : ""}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                      {tight.length > 0 ? <div className={`${LABEL} pt-2`}>&quot;Too tight&quot; reports, by zone</div> : null}
+                      {tight.map((g) => (
+                        <div key={g.place} className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
+                          <span className={`grid h-7 min-w-7 place-items-center rounded-full px-1.5 text-[13px] font-medium tabular-nums ${g.reports.length >= 3 ? "bg-[#c81e1e] text-white" : "bg-white/10 text-[#e8ebf2]"}`}>
+                            {g.reports.length}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-sm">{placeName(g.place)}</div>
+                            <div className="text-[13px] text-[#aab3c5]">Crowd level {state?.level[g.place] ?? 1} · first {ago(g.first, state!.now)}</div>
+                          </div>
+                          <Button size="sm" variant="outline" className={QUIET} onClick={() => closeReports(g.place, g.reports)}>Clear</Button>
+                        </div>
                       ))}
                     </div>
-                  );
-                })}
-                <Link href="/team" target="_blank" className="text-sm text-[#aab3c5] underline hover:text-white">All responder pages</Link>
+                  ) : null}
+
+                  {dock === "layers" ? (
+                    <div className="space-y-1">
+                      {([["dots", "Crowd"], ["heat", "Crowd level colours"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"]] as const).map(([key, label]) => (
+                        <label key={key} className="flex cursor-pointer items-center justify-between gap-6 rounded-lg px-1 py-2 text-sm hover:bg-white/5">
+                          {label}
+                          <Switch checked={!hide[key]} onCheckedChange={(on) => setHide({ ...hide, [key]: !on })} className="data-checked:bg-[#e23d14]" />
+                        </label>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {dock === "code" ? <CodeTile path="/?test" note="Opens the participant page on a phone. In this test version the participant taps the map to say where they are." /> : null}
+
+                  {dock === "sim" ? (
+                    <div className="space-y-4 text-sm">
+                      <div>
+                        <div className={LABEL}>Stage programme</div>
+                        <div className="flex items-center gap-2">
+                          <select value={theStage} onChange={(e) => setStage(e.target.value)} className={`${FIELD} min-w-0 flex-1`} aria-label="Stage">
+                            {stages.map((s) => (
+                              <option key={s.id} value={s.id}>{s.name}</option>
+                            ))}
+                          </select>
+                          <Button size="sm" variant="outline" className={QUIET} onClick={() => simulate({ action: "set_starts", stage: theStage }, "The set starts")}>Set starts</Button>
+                          <Button size="sm" variant="outline" className={QUIET} onClick={() => simulate({ action: "set_ends", stage: theStage }, "The set ends")}>Set ends</Button>
+                        </div>
+                      </div>
+                      <div>
+                        <div className={LABEL}>Place a test call</div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {(["collapsed", "hurt", "unsafe", "lost"] as const).map((k) => {
+                            const K = KIND[k];
+                            return (
+                              <button key={k} onClick={() => { setTestKind(k); setPacking(false); }}
+                                className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-2 text-left transition-colors hover:bg-white/10">
+                                <K.Icon className="size-4 shrink-0 text-[#aab3c5]" /> <span className="truncate">{K.short}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 border-t border-white/10 pt-3">
+                        <Button size="sm" variant="outline" className={QUIET} onClick={() => { setPacking(true); setTestKind(null); }}>
+                          <UsersRound /> Pack a zone
+                        </Button>
+                        <Button size="sm" variant="outline" className={`ml-auto ${QUIET}`} onClick={() => { simulate({ action: "reset" }, "Everything is reset"); setPicked(null); setPickedTeam(null); }}>
+                          <RotateCcw /> Reset everything
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               </div>
-            ) : null}
+            )}
           </div>
-        </aside>
-      ) : (
-        <FoldedTab side="right" label="Site" count={state?.warnings.length ?? 0} hot={(state?.warnings.length ?? 0) > 0} onOpen={() => setSiteOpen(true)} />
-      )}
+        ) : null}
+
+        <nav className={`flex items-center gap-1 rounded-2xl p-1.5 ${GLASS}`} aria-label="Control room tools">
+          {DOCK.map((d) => {
+            const on = dock === d.id;
+            const count = d.id === "warnings" ? alerts : 0;
+            return (
+              <button key={d.id} onClick={() => openDock(d.id)} aria-label={d.title} aria-pressed={on}
+                className={`group relative grid size-11 place-items-center rounded-xl transition-colors duration-150 ${on ? "bg-white/[0.12] text-white" : "text-[#aab3c5] hover:bg-white/[0.07] hover:text-white"} ${d.id === "sim" ? "ml-1" : ""}`}>
+                {d.id === "sim" ? <span className="absolute -left-1.5 top-2.5 h-6 w-px bg-white/10" /> : null}
+                <d.Icon className="size-5" strokeWidth={1.75} />
+                {count > 0 ? (
+                  <span className={`absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-medium tabular-nums text-white bg-[#e02424]`}>{count}</span>
+                ) : null}
+                {on ? <span className="absolute bottom-1 h-0.5 w-3 rounded-full bg-[#e23d14]" /> : null}
+                {!dock ? (
+                  <span className="pointer-events-none absolute bottom-[calc(100%+12px)] whitespace-nowrap rounded-lg border border-white/10 bg-[#10141d]/90 px-2 py-1 text-xs text-[#e8ebf2] opacity-0 transition-opacity duration-150 group-hover:opacity-100">{d.title}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {code ? <CodeSheet title={code.title} path={code.path} onClose={() => setCode(null)} /> : null}
     </div>
   );
 }
 
-/** A floating panel over the edge of the map. */
-const PANEL = "absolute bottom-3 top-[4.25rem] z-10 flex flex-col overflow-hidden rounded-xl border border-white/10 bg-[#141925]/95 shadow-xl shadow-black/50 backdrop-blur";
-const LABEL = "px-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#7b869c]";
-const FIELD = "h-7 rounded-md border border-white/15 bg-[#1c2230] px-1.5 text-sm text-[#e8ebf2]";
+const DOCK: { id: DockItem; title: string; Icon: LucideIcon }[] = [
+  { id: "teams", title: "Teams", Icon: UsersRound },
+  { id: "warnings", title: "Crowd warnings", Icon: TriangleAlert },
+  { id: "layers", title: "Map layers", Icon: Layers },
+  { id: "code", title: "Participant code", Icon: QrCode },
+  { id: "sim", title: "Simulation", Icon: SlidersHorizontal },
+];
+const POPOVER_WIDTH: { [D in DockItem]: string } = { teams: "w-[380px]", warnings: "w-[380px]", layers: "w-[320px]", code: "w-[300px]", sim: "w-[440px]" };
+/** The same colours the dark map paints, calm to packed. */
+const HEAT = ["#22402e", "#8a7a2a", "#b0642a", "#c9481f", "#e02424"];
 
-function PanelHead({ title, count, hot, onFold, side }: { title: string; count: number; hot?: boolean; onFold: () => void; side: "left" | "right" }) {
-  const Fold = side === "left" ? ChevronLeft : ChevronRight;
+/** Opens and closes its content smoothly, whatever its height. */
+function Fold({ open, children }: { open: boolean; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 border-b border-white/10 px-4 py-2">
-      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#aab3c5]">{title}</h2>
-      <span className={`rounded-full px-1.5 text-xs font-semibold tabular-nums ${hot ? "bg-[#c81e1e] text-white" : "bg-white/10 text-[#aab3c5]"}`}>{count}</span>
-      <button className="ml-auto grid size-6 place-items-center rounded text-[#7b869c] hover:bg-white/10 hover:text-white" onClick={onFold} aria-label={`Fold the ${title.toLowerCase()} panel away`}>
-        <Fold className="size-4" />
-      </button>
+    <div className="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none" style={{ gridTemplateRows: open ? "1fr" : "0fr" }}>
+      <div className="min-h-0 overflow-hidden" inert={!open}>{children}</div>
     </div>
   );
 }
 
-/** What is left of a folded panel: a small tab on the edge of the map. */
-function FoldedTab({ side, label, count, hot, onOpen }: { side: "left" | "right"; label: string; count: number; hot?: boolean; onOpen: () => void }) {
-  const Open = side === "left" ? ChevronRight : ChevronLeft;
+/** A small card pinned to a spot on the map. */
+function Callout({ accent, onClose, children }: { accent: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onOpen} aria-label={`Open the ${label.toLowerCase()} panel`}
-      className={`absolute top-[4.25rem] z-10 flex items-center gap-2 rounded-xl border border-white/10 bg-[#141925]/95 px-3 py-2 text-sm shadow-lg shadow-black/50 hover:bg-[#1c2230] ${side === "left" ? "left-3" : "right-3 flex-row-reverse"}`}>
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#aab3c5]">{label}</span>
-      <span className={`rounded-full px-1.5 text-xs font-semibold tabular-nums ${hot ? "bg-[#c81e1e] text-white" : "bg-white/10 text-[#aab3c5]"}`}>{count}</span>
-      <Open className="size-4 text-[#7b869c]" />
-    </button>
+    <div className={`sylo-callout-in relative w-64 overflow-hidden rounded-xl py-2.5 pl-4 pr-8 text-sm ${GLASS}`}>
+      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: accent }} />
+      <button className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md text-[#7b869c] hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Close">
+        <X className="size-3.5" />
+      </button>
+      {children}
+    </div>
   );
 }
 
 function TeamRow({ t, note, onCode }: { t: Team; note: string; onCode: () => void }) {
   return (
-    <div className="flex items-center gap-2 rounded px-1 py-1 text-sm hover:bg-white/5">
-      <span className="size-2 shrink-0 rounded-full" style={{ background: t.status === "free" ? "#16c253" : "#ffb020" }} />
-      <Link href={`/team/${t.id}`} target="_blank" className="shrink-0 font-medium hover:underline">{t.name}</Link>
-      <span className="min-w-0 flex-1 truncate text-right text-xs text-[#aab3c5]">{note}</span>
+    <div className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-sm hover:bg-white/5">
+      <span className="size-1.5 shrink-0 rounded-full" style={{ background: t.status === "free" ? "#16c253" : "#ffb020" }} />
+      <Link href={`/team/${t.id}`} target="_blank" className="shrink-0 hover:underline">{t.name}</Link>
+      <span className="min-w-0 flex-1 truncate text-right text-[13px] text-[#aab3c5]">{note}</span>
       <button className="shrink-0 text-[#7b869c] hover:text-white" aria-label={`Show the code for ${t.name}`} onClick={onCode}>
         <QrCode className="size-4" />
       </button>
@@ -445,17 +675,8 @@ function TeamRow({ t, note, onCode }: { t: Team; note: string; onCode: () => voi
   );
 }
 
-function Count({ label, value, hot }: { label: string; value: number; hot?: boolean }) {
-  return (
-    <span className="flex flex-col items-center leading-none">
-      <span className={`text-lg font-semibold ${hot && value > 0 ? "text-[#ff6b5e]" : "text-[#e8ebf2]"}`}>{value}</span>
-      <span className="mt-1 whitespace-nowrap text-[10px] uppercase tracking-wider text-[#7b869c]">{label}</span>
-    </span>
-  );
-}
-
-function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose, liveMinutes }: {
-  c: Case; now: string; place: string; teams: Team[]; picked: boolean; liveMinutes: number | null;
+function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose, route, entry }: {
+  c: Case; now: string; place: string; teams: Team[]; picked: boolean; route: Route | null; entry: string | null;
   onPick: () => void; onAssign: (team: string) => void; onClose: () => void;
 }) {
   const kind = KIND[c.kind];
@@ -464,103 +685,124 @@ function CaseCard({ c, now, place, teams, picked, onPick, onAssign, onClose, liv
   const [other, setOther] = useState("");
   const team = teams.find((t) => t.id === c.team);
   const critical = c.urgency === 1;
+  const waiting = c.status === "open";
+  const hex = COLOUR_HEX[c.colour];
 
   return (
     <div
       onClick={onPick}
-      className={`relative cursor-pointer overflow-hidden rounded-lg border bg-[#1c2230] p-3 pl-3.5 transition-colors ${picked ? "border-white/70 ring-1 ring-white/60" : "border-white/10 hover:border-white/30"}`}
+      className={`sylo-card-in relative cursor-pointer overflow-hidden rounded-2xl transition-[border-color,background-color] duration-200 ${GLASS} ${picked ? "border-white/40 bg-[#161b27]/85" : "hover:border-white/25"}`}
     >
-      {/* The case colour down the edge: the same colour as its pin, its route and the caller's blinking screen. */}
-      <span className="absolute inset-y-0 left-0 w-1" style={{ background: COLOUR_HEX[c.colour] }} />
-      <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: COLOUR_HEX[c.colour] }}>
+      {/* The case colour down the edge: the same colour as its pin, its route and the caller's blinking screen.
+          While a critical call waits for a team, the edge breathes slowly. */}
+      <span className={`absolute inset-y-0 left-0 w-[3px] ${critical && waiting ? "sylo-edge" : ""}`} style={{ background: hex, boxShadow: critical && waiting ? `0 0 12px ${hex}` : undefined }} />
+      <div className="flex items-start gap-3 py-3 pl-4 pr-3.5">
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full text-white" style={{ background: hex }}>
           <kind.Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="font-semibold leading-tight">{kind.short}</div>
-          <div className="truncate text-sm text-[#aab3c5]">{place}</div>
-        </div>
-        <div className="shrink-0 text-right text-xs text-[#aab3c5]">
-          <div className={critical ? "rounded bg-[#c81e1e] px-1.5 py-0.5 font-semibold uppercase tracking-wide text-white" : c.urgency === 2 ? "font-semibold text-[#ffb020]" : ""}>{URGENCY[c.urgency]}</div>
-          <div className="mt-0.5">{ago(c.opened_at, now)}</div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="truncate font-medium leading-tight">{kind.short}</span>
+            <span className={`shrink-0 text-[11px] font-medium uppercase tracking-[0.08em] ${critical ? "text-[#ff6b5e]" : c.urgency === 2 ? "text-[#ffb020]" : "text-[#7b869c]"}`}>{URGENCY[c.urgency]}</span>
+          </div>
+          <div className="mt-0.5 flex items-baseline justify-between gap-2 text-[13px] text-[#aab3c5]">
+            <span className="truncate">{place}</span>
+            <span className="shrink-0 tabular-nums">{ago(c.opened_at, now)}</span>
+          </div>
+          {/* One line that says where the call stands. */}
+          <div className="mt-1.5 flex items-baseline justify-between gap-2 text-[13px]">
+            {waiting ? (
+              <span className={c.team_kind ? "text-[#e8ebf2]" : "text-[#aab3c5]"}>
+                {c.team_kind ? (suggested ? `Waiting · nearest is ${suggested.name}` : `Waiting · no free ${TEAM[c.team_kind].label.toLowerCase()} team`) : "For the control room"}
+              </span>
+            ) : (
+              <>
+                <span className="truncate">{team?.name ?? c.team} <span className="text-[#aab3c5]">· {STATUS[c.status].toLowerCase()}</span></span>
+                {c.status === "assigned" ? <span className="shrink-0 font-mono tabular-nums text-[#5ee08f]">{minutesText(route?.minutes ?? c.minutes)}</span> : null}
+              </>
+            )}
+          </div>
         </div>
       </div>
-      {c.note ? <p className="mt-2 rounded bg-black/30 px-2 py-1 text-sm">{c.note}</p> : null}
 
-      <div className="mt-2.5 text-sm" onClick={(e) => e.stopPropagation()}>
-        {c.status === "open" && c.team_kind ? (
-          <>
-            <div className="mb-1.5 text-[#aab3c5]">
-              {suggested ? <>Waiting for <b className="text-[#e8ebf2]">{suggested.name}</b> to take it</> : `No free ${TEAM[c.team_kind].label.toLowerCase()} team`}
-            </div>
-            <div className="flex items-center gap-2">
+      {/* Opened in place: the note, what to do, and how the team is getting there. */}
+      <Fold open={picked}>
+        <div className="space-y-2.5 border-t border-white/[0.07] px-4 pb-3.5 pt-3 text-sm" onClick={(e) => e.stopPropagation()}>
+          {c.note ? <p className="rounded-lg bg-black/30 px-2.5 py-1.5 text-[13px]">{c.note}</p> : null}
+          {waiting && c.team_kind ? (
+            <>
               {suggested ? (
-                <Button size="sm" className="bg-[#e23d14] text-white hover:bg-[#c93410]" onClick={() => onAssign(suggested.id)}>
+                <Button className="h-9 w-full bg-[#e23d14] text-white hover:bg-[#c93410]" onClick={() => onAssign(suggested.id)}>
                   Send {suggested.name}
                 </Button>
               ) : null}
-              {free.length > 1 ? (
-                <>
+              {free.filter((t) => t.id !== c.suggested_team).length > 0 ? (
+                <div className="flex items-center gap-2">
                   <select className={`${FIELD} min-w-0 flex-1`} value={other} onChange={(e) => setOther(e.target.value)} aria-label="Pick another team">
-                    <option value="">Another team…</option>
+                    <option value="">Pick another team</option>
                     {free.filter((t) => t.id !== c.suggested_team).map((t) => (
                       <option key={t.id} value={t.id}>{t.name}</option>
                     ))}
                   </select>
-                  {other ? <Button size="sm" variant="outline" onClick={() => onAssign(other)}>Send</Button> : null}
-                </>
+                  {other ? <Button size="sm" variant="outline" className={QUIET} onClick={() => onAssign(other)}>Send</Button> : null}
+                </div>
               ) : null}
-            </div>
-          </>
-        ) : null}
-        {c.status === "open" && !c.team_kind ? (
-          <div className="flex items-center justify-between">
-            <span className="text-[#aab3c5]">For the control room</span>
-            <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
+            </>
+          ) : null}
+          {waiting && !c.team_kind ? (
+            <Button variant="outline" className={`h-9 w-full ${QUIET}`} onClick={onClose}>Close the report</Button>
+          ) : null}
+          {c.status === "assigned" && entry ? <div className="text-[13px] text-[#aab3c5]">Fastest way in: from {entry}</div> : null}
+          {route?.changed_because ? <div className="text-[13px] font-medium text-[#ffb020]">{route.changed_because}</div> : null}
+          <div className="flex items-center justify-between text-xs text-[#7b869c]">
+            <span>Call <span className="font-mono">{c.id}</span></span>
+            <span>Caller&apos;s colour: {c.colour}</span>
           </div>
-        ) : null}
-        {c.status !== "open" ? (
-          <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-2">
-            <span className="min-w-0 truncate"><b>{team?.name ?? c.team}</b> <span className="text-[#aab3c5]">· {STATUS[c.status]}</span></span>
-            {c.status === "assigned" ? <span className="shrink-0 font-semibold tabular-nums text-[#5ee08f]">{minutesText(liveMinutes ?? c.minutes)}</span> : null}
-          </div>
-        ) : null}
-      </div>
+        </div>
+      </Fold>
     </div>
   );
 }
 
 function Legend({ perDot }: { perDot: number }) {
-  // The same colours the dark map paints.
-  const heat = ["#22402e", "#8a7a2a", "#b0642a", "#c9481f", "#e02424"];
   return (
-    <div className="absolute bottom-3 left-1/2 flex w-max max-w-[calc(100%-7rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#141925]/90 px-3 py-1.5 text-xs text-[#aab3c5] shadow-lg shadow-black/40">
-      <span className="flex items-center gap-1">
-        Calm
-        {heat.map((h, i) => <span key={i} className="inline-block h-3 w-4 first:rounded-l-sm last:rounded-r-sm" style={{ background: h }} />)}
-        packed
-      </span>
-      <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#33405e]" /> Staff only</span>
-      <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-[#5c4526]" /> Emergency lane</span>
-      <span className="flex items-center gap-1"><span className="inline-block size-2.5 rounded-full border-2 border-[#7b869c] bg-[#0b0e14]" /> Sylo pole</span>
-      <span className="text-[#7b869c]">{perDot >= 3 ? `Each dot: ${Math.round(perDot)} people` : "About 100,000 dots"}</span>
+    <div className={`sylo-pop-in mb-2 w-60 space-y-2 rounded-2xl p-3.5 text-[13px] text-[#aab3c5] ${GLASS}`} style={{ transformOrigin: "bottom left" }}>
+      <div>
+        <div className="flex">
+          {HEAT.map((h) => <span key={h} className="h-2.5 flex-1 first:rounded-l-sm last:rounded-r-sm" style={{ background: h }} />)}
+        </div>
+        <div className="mt-1 flex justify-between text-xs"><span>Calm</span><span>Packed</span></div>
+      </div>
+      <div className="flex items-center gap-2"><span className="h-3 w-4 rounded-sm bg-[#33405e]" /> Staff only</div>
+      <div className="flex items-center gap-2"><span className="h-3 w-4 rounded-sm bg-[#5c4526]" /> Emergency lane</div>
+      <div className="flex items-center gap-2"><span className="mx-[3px] size-2.5 rounded-full border-2 border-[#7b869c] bg-[#0b0e14]" /> Sylo pole</div>
+      <div className="border-t border-white/10 pt-2 text-xs text-[#7b869c]">{perDot >= 3 ? `Each dot is ${Math.round(perDot)} people.` : "About 100,000 dots. The crowd is simulated."}</div>
     </div>
   );
 }
 
-/** A code to scan, for opening a page on a phone. */
-function CodeSheet({ title, path, onClose }: { title: string; path: string; onClose: () => void }) {
+/** A code to scan, black on white so every phone camera reads it. */
+function CodeTile({ path, note, size = 220 }: { path: string; note?: string; size?: number }) {
   const url = typeof window === "undefined" ? path : `${window.location.origin}${path}`;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 backdrop-blur-sm" onClick={onClose}>
-      <div className="rounded-2xl border border-white/10 bg-[#141925] p-6 text-center shadow-2xl shadow-black" onClick={(e) => e.stopPropagation()}>
+    <div className="text-center">
+      <div className="inline-block rounded-xl bg-white p-2"><QRCodeSVG value={url} size={size} marginSize={2} /></div>
+      <div className="mt-2.5 break-all font-mono text-xs text-[#aab3c5]">{url}</div>
+      {note ? <p className="mt-2 text-left text-[13px] text-[#aab3c5]">{note}</p> : null}
+    </div>
+  );
+}
+
+/** A team's code, large, for a phone held up to the screen. */
+function CodeSheet({ title, path, onClose }: { title: string; path: string; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div className={`sylo-callout-in rounded-3xl p-6 ${GLASS}`} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between gap-8">
-          <span className="text-lg font-semibold">{title}</span>
-          <button className="text-[#aab3c5] hover:text-white" onClick={onClose} aria-label="Close"><X className="size-5" /></button>
+          <span className="text-base font-medium">{title}</span>
+          <button className="grid size-7 place-items-center rounded-md text-[#aab3c5] hover:bg-white/10 hover:text-white" onClick={onClose} aria-label="Close"><X className="size-4" /></button>
         </div>
-        {/* The code stays black on white, so every phone camera reads it. */}
-        <div className="inline-block rounded-xl bg-white p-2"><QRCodeSVG value={url} size={260} marginSize={2} /></div>
-        <div className="mt-3 font-mono text-xs text-[#aab3c5]">{url}</div>
+        <CodeTile path={path} size={260} />
       </div>
     </div>
   );
