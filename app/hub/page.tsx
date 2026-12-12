@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { ChevronDown, Layers, MapPinPlus, QrCode, RotateCcw, SlidersHorizontal, TriangleAlert, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Cctv, ChevronDown, Layers, MapPinPlus, QrCode, RotateCcw, SlidersHorizontal, TriangleAlert, UsersRound, X, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import type { Case, CaseKind, Route, State, Team, TeamKind } from "@/lib/shapes";
 import { Toaster } from "@/components/ui/sonner";
@@ -19,6 +19,7 @@ import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { usePoll } from "@/components/usePoll";
 import { assignCase, getSite, openCase, setStatus, sim } from "@/components/api";
 import { placeAt } from "@/components/steps";
+import { CameraTiles, CameraWatcher, LEVEL_NAME } from "@/components/hub/Cameras";
 import { ago, COLOUR_HEX, KIND, minutesText, STATUS, TEAM, URGENCY } from "@/components/labels";
 
 /** How many dots the admin map draws for each dot the backend sends: 1,500 × 67 is about 100,000 on screen. */
@@ -26,7 +27,7 @@ const DOTS_PER = 67;
 
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 
-type DockItem = "teams" | "warnings" | "layers" | "code" | "sim";
+type DockItem = "teams" | "warnings" | "cameras" | "layers" | "code" | "sim";
 type Tone = "calm" | "attention" | "critical";
 const TONE: { [T in Tone]: { dot: string; ring: string } } = {
   calm: { dot: "#16c253", ring: "rgba(255,255,255,0.09)" },
@@ -51,6 +52,8 @@ export default function Hub() {
   const [legend, setLegend] = useState(false);
   const [closedOpen, setClosedOpen] = useState(false);
   const [hide, setHide] = useState({ dots: false, heat: false, poles: false, staff: false });
+  // The AI reads the cameras only once someone has opened them, and until it is switched off.
+  const [watching, setWatching] = useState(false);
 
   useEffect(() => {
     getSite().then(setSite).catch(() => {});
@@ -178,6 +181,7 @@ export default function Hub() {
     setPickedTeam(null);
     setPicked(id);
   }
+  const watchedOnce = useRef(false);
   function openDock(item: DockItem) {
     if (dock === item) {
       setDock(null);
@@ -185,6 +189,10 @@ export default function Hub() {
       setTestKind(null);
     } else {
       setDock(item);
+      if (item === "cameras" && !dock && !watchedOnce.current) {
+        watchedOnce.current = true;
+        setWatching(true);
+      }
       if (item !== "sim") {
         setPacking(false);
         setTestKind(null);
@@ -342,6 +350,24 @@ export default function Hub() {
   const focus = armed ? null : pickedCase ? { key: `case-${pickedCase.id}`, x: pickedCase.x, y: pickedCase.y, zoom: 1.8, cx: hasStack ? 0.6 : 0.5, cy: 0.52 } : null;
   const alerts = warnings.length + tight.length;
 
+  // --- The cameras -------------------------------------------------------------
+  const cameras = useMemo(() => state?.cameras ?? [], [state]);
+  const cameraKey = cameras.map((c) => `${c.id}:${c.clip}`).join(",");
+  const cameraClips = useMemo(() => cameraKey.split(",").filter(Boolean).map((one) => { const [id, clip] = one.split(":"); return { id, clip }; }), [cameraKey]);
+  const cameraPlaces = useMemo(() => cameras.filter((c) => c.reading?.in_use).flatMap((c) => c.places), [cameras]);
+  // A reading that changes a camera's level is said once, so it is noticed with the panel closed.
+  const lastLevels = useRef<{ [id: string]: number }>({});
+  useEffect(() => {
+    for (const c of cameras) {
+      if (!c.reading) continue;
+      const before = lastLevels.current[c.id];
+      if (before !== c.reading.level && c.reading.in_use) {
+        toast(`${c.name}`, { description: `AI estimate: level ${c.reading.level}, ${LEVEL_NAME[c.reading.level].toLowerCase()}${before ? ` (was ${before})` : ""}` });
+      }
+      lastLevels.current[c.id] = c.reading.level;
+    }
+  }, [cameras]);
+
   return (
     <div className="dark relative h-screen overflow-hidden bg-[#0b0e14] text-[#e8ebf2] antialiased">
       <Toaster position="top-center" richColors theme="dark" offset={72} />
@@ -350,7 +376,7 @@ export default function Hub() {
       <div className="absolute inset-0">
         {site ? (
           <SiteMap site={site} state={state} routes={routes} selectedCase={picked} theme="dark" chrome="glass"
-            inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide}
+            inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide} cameraPlaces={cameraPlaces}
             onSelectCase={armed ? undefined : (id) => pickCase(picked === id ? null : id)}
             onSelectTeam={armed ? undefined : (id) => { setPicked(null); setPickedTeam(pickedTeam === id ? null : id); }}
             onPickPoint={testKind ? testCallAt : packing ? packAt : undefined} dotsPer={DOTS_PER} className="h-full w-full" />
@@ -544,6 +570,22 @@ export default function Hub() {
                     </div>
                   ) : null}
 
+                  {dock === "cameras" ? (
+                    <div className="space-y-3">
+                      <label className="flex cursor-pointer items-center justify-between gap-6 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm">
+                        <span>
+                          <span className="block">AI watching</span>
+                          <span className="block text-[13px] text-[#aab3c5]">A vision model reads one frame of each camera every 15 seconds.</span>
+                        </span>
+                        <Switch checked={watching} onCheckedChange={setWatching} className="data-checked:bg-[#e23d14] data-unchecked:bg-white/15 [&>span]:!bg-white" />
+                      </label>
+                      <CameraTiles cameras={cameras} now={state?.now ?? ""} watching={watching} placeName={placeName} />
+                      <p className="text-[12px] leading-snug text-[#7b869c]">
+                        An estimate, not a head count. A reading sets the crowd level of its zones for one minute; after that the simulated crowd answers again.
+                      </p>
+                    </div>
+                  ) : null}
+
                   {dock === "layers" ? (
                     <div className="space-y-1">
                       {([["dots", "Crowd"], ["heat", "Crowd level colours"], ["poles", "Sylo poles"], ["staff", "Staff areas and emergency lanes"]] as const).map(([key, label]) => (
@@ -605,6 +647,7 @@ export default function Hub() {
           {DOCK.map((d) => {
             const on = dock === d.id;
             const count = d.id === "warnings" ? alerts : 0;
+            const eye = d.id === "cameras" && watching;
             return (
               <button key={d.id} onClick={() => openDock(d.id)} aria-label={d.title} aria-pressed={on}
                 className={`group relative grid size-11 place-items-center rounded-xl transition-colors duration-150 ${on ? "bg-white/[0.12] text-white" : "text-[#aab3c5] hover:bg-white/[0.07] hover:text-white"} ${d.id === "sim" ? "ml-1" : ""}`}>
@@ -613,6 +656,7 @@ export default function Hub() {
                 {count > 0 ? (
                   <span className={`absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-medium tabular-nums text-white bg-[#e02424]`}>{count}</span>
                 ) : null}
+                {eye ? <span className={`absolute right-1.5 top-1.5 size-2 rounded-full ${cameras.some((c) => c.busy) ? "animate-pulse bg-[#ffb020]" : "bg-[#16c253]"}`} /> : null}
                 {on ? <span className="absolute bottom-1 h-0.5 w-3 rounded-full bg-[#e23d14]" /> : null}
                 {!dock ? (
                   <span className="pointer-events-none absolute bottom-[calc(100%+12px)] whitespace-nowrap rounded-lg border border-white/10 bg-[#10141d]/90 px-2 py-1 text-xs text-[#e8ebf2] opacity-0 transition-opacity duration-150 group-hover:opacity-100">{d.title}</span>
@@ -623,6 +667,7 @@ export default function Hub() {
         </nav>
       </div>
 
+      {watching && cameraClips.length > 0 ? <CameraWatcher cameras={cameraClips} /> : null}
       {code ? <CodeSheet title={code.title} path={code.path} onClose={() => setCode(null)} /> : null}
     </div>
   );
@@ -631,11 +676,12 @@ export default function Hub() {
 const DOCK: { id: DockItem; title: string; Icon: LucideIcon }[] = [
   { id: "teams", title: "Teams", Icon: UsersRound },
   { id: "warnings", title: "Crowd warnings", Icon: TriangleAlert },
+  { id: "cameras", title: "Cameras", Icon: Cctv },
   { id: "layers", title: "Map layers", Icon: Layers },
   { id: "code", title: "Participant code", Icon: QrCode },
   { id: "sim", title: "Simulation", Icon: SlidersHorizontal },
 ];
-const POPOVER_WIDTH: { [D in DockItem]: string } = { teams: "w-[380px]", warnings: "w-[380px]", layers: "w-[320px]", code: "w-[300px]", sim: "w-[440px]" };
+const POPOVER_WIDTH: { [D in DockItem]: string } = { teams: "w-[380px]", warnings: "w-[380px]", cameras: "w-[min(680px,calc(100vw-2rem))]", layers: "w-[320px]", code: "w-[300px]", sim: "w-[440px]" };
 /** The same colours the dark map paints, calm to packed. */
 const HEAT = ["#22402e", "#8a7a2a", "#b0642a", "#c9481f", "#e02424"];
 

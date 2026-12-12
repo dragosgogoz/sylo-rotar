@@ -8,7 +8,7 @@
 // landmarks, crowd dots, warnings, route, teams, cases.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
+import { Cctv, DoorOpen, Droplet, Radio, Utensils, type LucideIcon } from "lucide-react";
 import type { Place, Point, Route, Site, State } from "@/lib/shapes";
 import { COLOUR_HEX, KIND, STATUS, TEAM } from "@/components/labels";
 
@@ -223,6 +223,7 @@ export function SiteMap({
   callout,
   onSelectTeam,
   hide,
+  cameraPlaces,
   chrome = "plain",
   className,
 }: {
@@ -255,6 +256,8 @@ export function SiteMap({
   onSelectTeam?: (id: string) => void;
   /** Layers to leave out. */
   hide?: { dots?: boolean; heat?: boolean; poles?: boolean; staff?: boolean };
+  /** Places whose level comes from a camera now: each gets a small camera mark. */
+  cameraPlaces?: string[];
   /** "glass": the zoom buttons and labels in the look of the control room. */
   chrome?: "plain" | "glass";
   className?: string;
@@ -657,6 +660,21 @@ export function SiteMap({
                 {p.name}
               </text>
             ) : null}
+          </g>
+        );
+      })}
+
+      {/* Places whose level comes from a camera now */}
+      {(cameraPlaces ?? []).map((id) => {
+        const p = site.places.find((one) => one.id === id);
+        if (!p) return null;
+        const r = u * 0.85 * big;
+        const x = p.x + p.width - r * 1.5;
+        const y = p.y + r * 1.5;
+        return (
+          <g key={`cam-${id}`} style={keepUp(x, y)} {...hint(p.name, "Crowd level from a camera · AI estimate")}>
+            <circle cx={x} cy={y} r={r} fill={c.ground} stroke="#e8ebf2" strokeWidth={r * 0.18} />
+            <Cctv x={x - r * 0.6} y={y - r * 0.6} width={r * 1.2} height={r * 1.2} color="#e8ebf2" strokeWidth={2.4} />
           </g>
         );
       })}

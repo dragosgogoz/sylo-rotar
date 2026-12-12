@@ -150,11 +150,16 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }
 }
+@keyframes sylo-scan {
+  from { transform: translateY(-40px); }
+  to { transform: translateY(190px); }
+}
+.sylo-scan { animation: sylo-scan 1.6s ease-in-out infinite; }
 .sylo-card-in { animation: sylo-card-in 460ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
 .sylo-pop-in { animation: sylo-pop-in 200ms ease-out both; transform-origin: bottom center; }
 .sylo-swap { animation: sylo-swap 240ms ease-out both; }
 .sylo-callout-in { animation: sylo-callout-in 180ms ease-out both; }
 .sylo-edge { animation: sylo-edge 2.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .sylo-card-in, .sylo-pop-in, .sylo-swap, .sylo-callout-in, .sylo-edge { animation: none; }
+  .sylo-card-in, .sylo-pop-in, .sylo-swap, .sylo-callout-in, .sylo-edge, .sylo-scan { animation: none; }
 }
