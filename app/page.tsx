@@ -20,10 +20,13 @@ import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { placeAt } from "@/components/steps";
 import { BeaconSign, useBeacon, useMorseTorch } from "@/components/participant/beacon";
 import { HomeScreenHint } from "@/components/participant/home-hint";
+import { WristbandLinked } from "@/components/participant/welcome";
 
 const DEVICE_KEY = "sylo.device";
 const CASE_KEY = "sylo.case";
 const WRISTBAND_KEY = "sylo.wristband";
+/** The wristband code this phone has already been shown the "linked" step for. */
+const WELCOMED_KEY = "sylo.welcomed";
 
 /**
  * What to do while waiting, for each button. Kept generic and safe on
@@ -52,13 +55,17 @@ function deviceId(): string {
  * still the same wristband. In this demo the codes are invented: nothing
  * checks them against a ticketing system, and no name is ever stored.
  */
-function readWristband(): string | null {
+function readWristband(): { code: string | null; welcome: "linked" | "changed" | null } {
+  const before = localStorage.getItem(WRISTBAND_KEY);
   const scanned = new URLSearchParams(window.location.search).get("w")?.trim().toUpperCase();
   if (scanned && /^[A-Z0-9]+(-[A-Z0-9]+)*$/.test(scanned) && scanned.length >= 4 && scanned.length <= 24) {
     localStorage.setItem(WRISTBAND_KEY, scanned);
-    return scanned;
+    // The "linked" step is shown once per wristband on this phone.
+    // Judged by the last wristband this phone was welcomed for, so reading twice gives the same answer.
+    const last = localStorage.getItem(WELCOMED_KEY);
+    return { code: scanned, welcome: last === scanned ? null : last ? "changed" : "linked" };
   }
-  return localStorage.getItem(WRISTBAND_KEY);
+  return { code: before, welcome: null };
 }
 
 export default function Participant() {
@@ -66,6 +73,8 @@ export default function Participant() {
   const [ready, setReady] = useState(false);
   const [caseId, setCaseId] = useState<string | null>(null);
   const [wristband, setWristband] = useState<string | null>(null);
+  // The "wristband linked" step, the first time this phone opens a wristband's code.
+  const [welcome, setWelcome] = useState<"linked" | "changed" | null>(null);
   const [sending, setSending] = useState<CaseKind | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // "I'm lost / I lost someone" asks one more thing before it sends.
@@ -92,7 +101,9 @@ export default function Participant() {
     // Read once, after the page is in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCaseId(localStorage.getItem(CASE_KEY));
-    setWristband(readWristband());
+    const band = readWristband();
+    setWristband(band.code);
+    setWelcome(band.welcome);
     setReady(true);
     if (new URLSearchParams(window.location.search).has("test")) {
       getSite().then(setTestSite).catch(() => {});
@@ -121,6 +132,20 @@ export default function Participant() {
   }
 
   if (!ready) return <Shell />;
+
+  function welcomed() {
+    if (wristband) localStorage.setItem(WELCOMED_KEY, wristband);
+    setWelcome(null);
+  }
+
+  // An open call always comes first; so does anyone who taps "I need help now".
+  if (!caseId && welcome && wristband) {
+    return (
+      <Shell>
+        <WristbandLinked code={wristband} changed={welcome === "changed"} onContinue={welcomed} onHelp={welcomed} />
+      </Shell>
+    );
+  }
 
   if (!caseId && askLost) {
     return (
