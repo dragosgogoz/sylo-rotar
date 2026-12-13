@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sylo - route time analysis</title>
+<style>
+  @page { size: 1920px 1080px; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; background: #05070b; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #eef1f6; padding: 44px 110px 0; overflow: hidden;
+    background: linear-gradient(160deg, #0a101b 0%, #05070b 60%); }
+  .kicker { color: #22c55e; font-size: 20px; font-weight: 700; letter-spacing: .3em; text-transform: uppercase; }
+  h1 { font-size: 56px; letter-spacing: -.02em; margin-top: 14px; }
+  .lead { font-size: 25px; color: #aab3c5; margin-top: 12px; max-width: 1500px; line-height: 1.35; }
+  .grid { display: flex; gap: 48px; margin-top: 26px; }
+  .card { border: 1px solid rgba(255,255,255,.12); background: #0b0f17; border-radius: 20px; padding: 26px 36px; }
+  .big { font-size: 118px; font-weight: 700; letter-spacing: -.04em; color: #22c55e; line-height: 1; }
+  .big small { font-size: 46px; letter-spacing: 0; }
+  .sub { font-size: 25px; color: #cfd6e3; margin-top: 10px; line-height: 1.35; }
+  .bar { height: 52px; border-radius: 12px; display: flex; align-items: center; padding-left: 18px; font-size: 24px; font-weight: 700; color: #05070b; }
+  .lab { font-size: 21px; color: #aab3c5; margin: 18px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 23px; margin-top: 6px; }
+  th { text-align: left; color: #7d8a9c; font-weight: 600; font-size: 17px; letter-spacing: .12em; text-transform: uppercase; padding: 8px 0; }
+  td { padding: 11px 0; border-top: 1px solid rgba(255,255,255,.1); }
+  td.g { color: #5ee08f; font-weight: 700; }
+  .h { font-size: 17px; letter-spacing: .2em; text-transform: uppercase; color: #7d8a9c; font-weight: 700; margin-bottom: 12px; }
+  .f { font-family: Menlo, monospace; font-size: 23px; color: #eef1f6; background: #05070b; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 14px 18px; margin: 12px 0; }
+  p.s { font-size: 20.5px; color: #aab3c5; line-height: 1.42; margin-top: 9px; }
+  p.s b { color: #eef1f6; }
+  .foot { position: absolute; left: 110px; right: 110px; bottom: 22px; display: flex; justify-content: space-between; font-size: 16px; letter-spacing: .2em; text-transform: uppercase; color: #5d6878; }
+</style></head><body>
+  <div class="kicker">Route time analysis</div>
+  <h1>The fastest way, measured against the shortest way.</h1>
+  <p class="lead">300 simulated medical calls during the headline set, with 150,000 people on the site. For each call we compared the team's walking time with Sylo and without it, on the same crowd.</p>
+
+  <div class="grid">
+    <div style="flex: 1.08">
+      <div class="card">
+        <div class="big">5.0 <small>minutes saved per call</small></div>
+        <div class="sub">On average the team arrives in <b>3.4 min</b> instead of <b>8.4 min</b>: <b style="color:#5ee08f">60% less time</b>.</div>
+        <div class="lab">Without Sylo: nearest team, shortest way &nbsp;·&nbsp; 89 m on average</div>
+        <div class="bar" style="width:100%; background:#e2553a; color:#fff">8.4 min</div>
+        <div class="lab">With Sylo: fastest team, fastest way &nbsp;·&nbsp; 148 m on average</div>
+        <div class="bar" style="width:40.3%; background:#22c55e">3.4 min</div>
+      </div>
+      <div class="card" style="margin-top:20px; padding:14px 36px">
+        <table>
+          <tr><th></th><th>Without Sylo</th><th>With Sylo</th><th>Difference</th></tr>
+          <tr><td>Average (mean)</td><td>8.4 min</td><td class="g">3.4 min</td><td>&minus;5.0 min</td></tr>
+          <tr><td>Typical call (median)</td><td>5.3 min</td><td class="g">3.3 min</td><td>&minus;2.0 min</td></tr>
+          <tr><td>Worst call</td><td>34.7 min</td><td class="g">8.5 min</td><td>&minus;26.2 min</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="flex: 1">
+      <div class="h">How we measured</div>
+      <p class="s">The site is cut into 10 m squares. A way is a chain of squares, and its time is the sum of each step's length divided by the walking speed on that step:</p>
+      <div class="f">time = &Sigma; ( step length / speed(crowd level) )</div>
+      <p class="s"><b>Speed by crowd level</b> (metres a minute): level 1: 80 &nbsp;·&nbsp; 2: 60 &nbsp;·&nbsp; 3: 35 &nbsp;·&nbsp; 4: 15 &nbsp;·&nbsp; 5: 6. At level 5 a team moves 13 times slower than on open ground.</p>
+      <p class="s"><b>Without Sylo:</b> the medic team nearest in metres walks the shortest way, straight through whatever crowd is on it.</p>
+      <p class="s"><b>With Sylo:</b> the app searches for the lowest time, not the lowest distance, and sends the team that gets there first.</p>
+      <p class="s"><b>What the numbers say.</b> Sylo's way is longer (148 m against 89 m) but faster. In 77% of the calls it was a different way than the shortest one. In no call was it slower. The largest saving on one call was 29.4 minutes.</p>
+      <p class="s" style="margin-top:16px; border-top:1px solid rgba(255,255,255,.1); padding-top:14px"><b>Honest limits.</b> This is a simulation on the app's simulated crowd (rules, not real festival data). The speeds are our starting values, not measured ones. Real numbers need a pilot at one event. Anyone can repeat it: <span style="font-family:Menlo,monospace; font-size:18px; color:#eef1f6">node scripts/route-analysis.ts</span> (fixed random seed).</p>
+    </div>
+  </div>
+  <div class="foot"><span>Sylo · Help finds you</span><span>HackStage 2026</span></div>
+</body></html>
