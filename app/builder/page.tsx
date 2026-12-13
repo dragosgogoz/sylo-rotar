@@ -6,9 +6,9 @@
 // paths, the poles and the teams, and the whole app runs on the new site.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, ImagePlus, Loader2, Plus, Sparkles, Trash2, TriangleAlert, Users } from "lucide-react";
+import { ArrowLeft, Camera, Check, FileUp, Globe, Loader2, Plus, Sparkles, Trash2, TriangleAlert, Users } from "lucide-react";
 import type { PlaceType } from "@/lib/shapes";
-import { BUILDER_TYPES, type Draft, type DraftPlace, buildSite, templateDraft } from "@/lib/builder";
+import { BUILDER_TYPES, type Draft, type DraftPlace, buildSite } from "@/lib/builder";
 import { Logo } from "@/components/brand/logo";
 
 const GLASS = "border border-white/[0.09] bg-[#10141d]/80 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl";
@@ -27,15 +27,46 @@ const LOOK: Record<string, { name: string; fill: string; line: string }> = {
   backstage: { name: "Backstage", fill: "#334155", line: "#64748b" },
 };
 
+/** A picture made small enough to send: drawn on a canvas and saved as JPEG. */
+function shrink(source: string, most = 1500): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const picture = new Image();
+    picture.onload = () => {
+      const scale = Math.min(1, most / Math.max(picture.naturalWidth || most, picture.naturalHeight || most));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round((picture.naturalWidth || most) * scale);
+      canvas.height = Math.round((picture.naturalHeight || most * 0.66) * scale);
+      canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    picture.onerror = () => reject(new Error("The picture could not be read."));
+    picture.src = source;
+  });
+}
+
+function readFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("The file could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
+const STEP = "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold";
+
 type Drag = { i: number; mode: "move" | "size"; x: number; y: number; from: DraftPlace };
 
 export default function Builder() {
-  const [draft, setDraft] = useState<Draft>(() => templateDraft("New event", 800, 600, 25_000));
+  const [draft, setDraft] = useState<Draft>({ name: "New event", width: 900, height: 600, people: 40_000, places: [] });
   const [picked, setPicked] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
   const [image, setImage] = useState<string | null>(null);
   const [busy, setBusy] = useState<"draft" | "create" | null>(null);
-  const [note, setNote] = useState<string | null>("This is the standard layout. Ask the AI for a draft, or move the boxes yourself.");
+  const [note, setNote] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [last, setLast] = useState<Draft | null>(null);
+  const [realMap, setRealMap] = useState(false);
   const [refused, setRefused] = useState<string[]>([]);
   const [using, setUsing] = useState<"main" | "custom">("main");
   const svg = useRef<SVGSVGElement>(null);
@@ -44,10 +75,7 @@ export default function Builder() {
   useEffect(() => {
     fetch("/api/builder").then((r) => r.json()).then((got: { using: "main" | "custom"; draft: Draft | null }) => {
       setUsing(got.using);
-      if (got.draft) {
-        setDraft(got.draft);
-        setNote("This is the event you built last time.");
-      }
+      setLast(got.draft);
     }).catch(() => {});
   }, []);
 
@@ -114,19 +142,45 @@ export default function Builder() {
     return () => window.removeEventListener("keydown", key);
   });
 
-  function readImage(file: File | undefined) {
+  async function takePlan(file: File | undefined) {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setImage(typeof reader.result === "string" ? reader.result : null);
-    reader.readAsDataURL(file);
+    try {
+      setImage(await shrink(await readFile(file)));
+      setNote("Plan added. Set the people and the plot size, then let the AI draft the map.");
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  }
+  async function takeSample() {
+    try {
+      setImage(await shrink("/builder/sample-plan.svg"));
+      setDraft((d) => ({ ...d, name: "Riverside Open Air", width: 900, height: 600, people: 40_000 }));
+      setNotes("An open-air festival by a river. The plot is 900 m by 600 m.");
+      setNote("Sample plan added: an invented open-air festival. Let the AI draft the map from it.");
+    } catch (e) {
+      setNote((e as Error).message);
+    }
+  }
+  async function takePhotos(files: FileList | null) {
+    if (!files) return;
+    const made: string[] = [];
+    for (const file of [...files].slice(0, 3)) {
+      try {
+        made.push(await shrink(await readFile(file), 1200));
+      } catch {
+        // A file that is not a picture is left out.
+      }
+    }
+    setPhotos(made);
   }
 
   async function askAI() {
     setBusy("draft");
     setRefused([]);
-    setNote(image ? "The AI is reading your picture and drafting the plan. This takes up to a minute." : "The AI is drafting the plan. This takes up to a minute.");
+    if (!image) return;
+    setNote("The AI is reading the plan and drafting the map. This takes up to a minute.");
     try {
-      const r = await fetch("/api/builder", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "draft", name: draft.name, width: draft.width, height: draft.height, people: draft.people, notes, image }) });
+      const r = await fetch("/api/builder", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "draft", name: draft.name, width: draft.width, height: draft.height, people: draft.people, notes, image, photos }) });
       const got = (await r.json()) as { draft?: Draft; note?: string; error?: string };
       if (got.draft) {
         setDraft(got.draft);
@@ -170,7 +224,7 @@ export default function Builder() {
   return (
     <div className="fixed inset-0 flex select-none bg-[#05070b] text-[#e8ebf2]" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px)", backgroundSize: "40px 40px" }}>
       {/* Left: what the event is. */}
-      <aside className={`m-4 flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto rounded-2xl p-5 ${GLASS}`}>
+      <aside className={`m-4 flex w-[320px] shrink-0 flex-col gap-4 overflow-y-auto rounded-2xl p-5 [scrollbar-width:none] ${GLASS}`}>
         <div className="flex items-center gap-3">
           <Logo />
           <div>
@@ -179,53 +233,81 @@ export default function Builder() {
           </div>
         </div>
 
-        <div>
-          <label className={LABEL}>Event name</label>
-          <input className={`${FIELD} select-text`} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-        </div>
-
-        <div>
-          <label className={LABEL}>Expected people</label>
-          <div className="flex items-center gap-3">
-            <Users className="size-4 shrink-0 text-[#7b869c]" />
-            <input type="number" min={500} max={500000} step={500} className={`${FIELD} select-text font-mono`} value={draft.people} onChange={(e) => setDraft({ ...draft, people: Number(e.target.value) })} />
+        {/* 1. The plan: needed. */}
+        <section>
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <span className={`${STEP} ${image ? "bg-[#16a34a] text-white" : "bg-[#ff5a1f] text-white"}`}>{image ? <Check className="size-3" /> : 1}</span>
+            The site plan <span className="text-xs font-normal text-[#ff8a5c]">needed</span>
           </div>
-          <input type="range" min={1000} max={200000} step={1000} value={Math.min(200000, draft.people)} onChange={(e) => setDraft({ ...draft, people: Number(e.target.value) })} className="mt-2 w-full accent-[#ff5a1f]" />
-          <div className={`mt-1 text-xs ${holds < draft.people * 0.6 ? "text-[#f0b862]" : "text-[#7b869c]"}`}>
-            The fields hold about {holds.toLocaleString("en-US")} people at 2 per m².
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/12 bg-white/[0.04] px-2 py-2.5 text-[13px] transition hover:bg-white/10">
+              <FileUp className="size-4 shrink-0" /> {image ? "Change" : "Upload"}
+              <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => takePlan(e.target.files?.[0])} />
+            </label>
+            <button onClick={takeSample} className="rounded-lg border border-dashed border-white/20 px-2 py-2.5 text-[13px] text-[#aab3c5] transition hover:border-white/40 hover:text-white">Use the sample plan</button>
           </div>
-        </div>
+          <p className="mt-1.5 text-xs leading-snug text-[#7b869c]">The blueprint or sketch the organiser already has. The map is drafted from it.</p>
+        </section>
 
-        <div className="grid grid-cols-2 gap-3">
+        {/* 2. Photos: optional. */}
+        <section>
+          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <span className={`${STEP} ${photos.length > 0 ? "bg-[#16a34a] text-white" : "bg-white/10 text-[#aab3c5]"}`}>{photos.length > 0 ? <Check className="size-3" /> : 2}</span>
+            Photos of the site <span className="text-xs font-normal text-[#7b869c]">optional</span>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-2.5 text-[13px] text-[#aab3c5] transition hover:bg-white/10 hover:text-white">
+            <Camera className="size-4 shrink-0" />
+            <span className="truncate">{photos.length > 0 ? `${photos.length} photo${photos.length === 1 ? "" : "s"} added` : "Add photos, for example from a drone"}</span>
+            <input type="file" accept="image/png,image/jpeg" multiple className="hidden" onChange={(e) => takePhotos(e.target.files)} />
+          </label>
+          {photos.length > 0 ? (
+            <div className="mt-2 flex gap-1.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {photos.map((photo, n) => <img key={n} src={photo} alt="" className="h-12 w-16 rounded-md object-cover ring-1 ring-white/10" />)}
+            </div>
+          ) : null}
+        </section>
+
+        {/* 3. The event. */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <span className={`${STEP} bg-white/10 text-[#aab3c5]`}>3</span> The event
+          </div>
+          <input className={`${FIELD} select-text`} aria-label="Event name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           <div>
-            <label className={LABEL}>Width, m</label>
-            <input type="number" min={200} max={3000} step={50} className={`${FIELD} select-text font-mono`} value={draft.width} onChange={(e) => setDraft({ ...draft, width: Math.max(200, Number(e.target.value) || 200) })} />
+            <label className={LABEL}>Expected people</label>
+            <div className="flex items-center gap-3">
+              <Users className="size-4 shrink-0 text-[#7b869c]" />
+              <input type="number" min={500} max={500000} step={500} className={`${FIELD} select-text font-mono`} value={draft.people} onChange={(e) => setDraft({ ...draft, people: Number(e.target.value) })} />
+            </div>
+            <input type="range" min={1000} max={200000} step={1000} value={Math.min(200000, draft.people)} onChange={(e) => setDraft({ ...draft, people: Number(e.target.value) })} className="mt-2 w-full accent-[#ff5a1f]" />
+            {draft.places.length > 0 ? (
+              <div className={`mt-1 text-xs ${holds < draft.people * 0.6 ? "text-[#f0b862]" : "text-[#7b869c]"}`}>The fields hold about {holds.toLocaleString("en-US")} people at 2 per m².</div>
+            ) : null}
           </div>
-          <div>
-            <label className={LABEL}>Height, m</label>
-            <input type="number" min={200} max={3000} step={50} className={`${FIELD} select-text font-mono`} value={draft.height} onChange={(e) => setDraft({ ...draft, height: Math.max(200, Number(e.target.value) || 200) })} />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={LABEL}>Plot width, m</label>
+              <input type="number" min={200} max={3000} step={50} className={`${FIELD} select-text font-mono`} value={draft.width} onChange={(e) => setDraft({ ...draft, width: Math.max(200, Number(e.target.value) || 200) })} />
+            </div>
+            <div>
+              <label className={LABEL}>Plot height, m</label>
+              <input type="number" min={200} max={3000} step={50} className={`${FIELD} select-text font-mono`} value={draft.height} onChange={(e) => setDraft({ ...draft, height: Math.max(200, Number(e.target.value) || 200) })} />
+            </div>
           </div>
-        </div>
+          <textarea rows={2} placeholder="Anything the plan does not say (optional)" className={`${FIELD} select-text resize-none`} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </section>
 
-        <div>
-          <label className={LABEL}>Tell the AI about the event</label>
-          <textarea rows={3} placeholder="Two stages, the main one in the north. Food along the east side. Entrances south and east." className={`${FIELD} select-text resize-none`} value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </div>
-
-        <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-white/15 px-3 py-2.5 text-sm text-[#aab3c5] transition hover:border-white/30 hover:text-white">
-          <ImagePlus className="size-4 shrink-0" />
-          <span className="truncate">{image ? "Plan picture added. Click to change." : "Add a picture of the plan (optional)"}</span>
-          <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => readImage(e.target.files?.[0])} />
-        </label>
-
-        <button onClick={askAI} disabled={busy !== null} className="flex items-center justify-center gap-2 rounded-lg bg-white/[0.07] px-4 py-2.5 text-sm font-medium ring-1 ring-white/15 transition hover:bg-white/[0.12] disabled:opacity-50">
-          {busy === "draft" ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4 text-[#ff8a5c]" />}
-          {busy === "draft" ? "Drafting…" : "Draft the plan with AI"}
+        {/* 4. The draft. */}
+        <button onClick={askAI} disabled={busy !== null || !image} className="flex items-center justify-center gap-2 rounded-lg bg-[#ff5a1f] px-4 py-2.5 text-sm font-semibold text-white shadow-[0_0_24px_rgba(255,90,31,0.3)] transition hover:bg-[#ff6d38] disabled:bg-white/[0.07] disabled:text-[#7b869c] disabled:shadow-none">
+          {busy === "draft" ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+          {busy === "draft" ? "Reading the plan…" : draft.places.length > 0 ? "Draft it again" : "Draft the map with AI"}
         </button>
         {note ? <p className="text-[13px] leading-snug text-[#aab3c5]">{note}</p> : null}
 
         <div className="mt-auto space-y-2 border-t border-white/10 pt-4">
           <a href="/hub" className="flex items-center gap-2 text-sm text-[#7b869c] transition hover:text-white"><ArrowLeft className="size-4" /> Control room</a>
+          {last && draft.places.length === 0 ? <button onClick={() => { setDraft(last); setNote("This is the event you built last time."); }} className="block text-left text-sm text-[#7b869c] underline-offset-4 transition hover:text-white hover:underline">Open the last built event</button> : null}
           {using === "custom" ? <button onClick={backToFestival} className="text-left text-sm text-[#7b869c] underline-offset-4 transition hover:text-white hover:underline">Switch the app back to the festival</button> : null}
         </div>
       </aside>
@@ -246,8 +328,23 @@ export default function Builder() {
               <path d="M50 0H0V50" fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
             </pattern>
           </defs>
-          {image ? <image href={image} x="0" y="0" width={draft.width} height={draft.height} preserveAspectRatio="none" opacity="0.38" /> : null}
-          <rect width={draft.width} height={draft.height} fill="url(#grid)" />
+          {realMap ? (
+            <g>
+              <rect width={draft.width} height={draft.height} fill="#101a16" />
+              {[0.14, 0.38, 0.63, 0.86].map((f) => <line key={`h${f}`} x1="0" y1={draft.height * f} x2={draft.width} y2={draft.height * (f + 0.05)} stroke="#2a3340" strokeWidth={draft.width / 90} />)}
+              {[0.1, 0.33, 0.58, 0.82].map((f) => <line key={`v${f}`} x1={draft.width * f} y1="0" x2={draft.width * (f - 0.04)} y2={draft.height} stroke="#2a3340" strokeWidth={draft.width / 110} />)}
+              <path d={`M0 ${draft.height * 0.06} C ${draft.width * 0.3} ${draft.height * 0.0}, ${draft.width * 0.6} ${draft.height * 0.12}, ${draft.width} ${draft.height * 0.05}`} fill="none" stroke="#1d4f7a" strokeWidth={draft.height / 14} opacity="0.8" />
+              <rect x={draft.width * 0.02} y={draft.height * 0.7} width={draft.width * 0.12} height={draft.height * 0.2} rx="10" fill="#17402a" opacity="0.7" />
+              <rect x={draft.width * 0.86} y={draft.height * 0.16} width={draft.width * 0.1} height={draft.height * 0.16} rx="10" fill="#17402a" opacity="0.7" />
+            </g>
+          ) : null}
+          {image ? <image href={image} x="0" y="0" width={draft.width} height={draft.height} preserveAspectRatio="none" opacity={realMap ? 0.3 : draft.places.length > 0 ? 0.34 : 0.9} style={{ transition: "opacity 600ms" }} /> : null}
+          {realMap ? null : <rect width={draft.width} height={draft.height} fill="url(#grid)" />}
+          {busy === "draft" ? (
+            <rect x="0" width={draft.width} height={draft.height * 0.06} fill="#ff5a1f" opacity="0.35">
+              <animate attributeName="y" values={`${-draft.height * 0.06};${draft.height};${-draft.height * 0.06}`} dur="3.2s" repeatCount="indefinite" />
+            </rect>
+          ) : null}
 
           {/* What Sylo adds: the paths between the places and the poles. */}
           {built.site.paths.map((path) => {
@@ -273,6 +370,27 @@ export default function Builder() {
           })}
         </svg>
 
+        {!image && draft.places.length === 0 ? (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <div className="max-w-sm text-center">
+              <FileUp className="mx-auto mb-3 size-8 text-[#7b869c]" />
+              <div className="text-lg font-medium">Start with the site plan</div>
+              <p className="mt-1.5 text-sm leading-snug text-[#7b869c]">Upload the blueprint the organiser already has, or use the sample plan on the left. The AI reads it and drafts the map; you correct it; Sylo adds the paths, the poles and the teams.</p>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="absolute right-4 top-7 flex flex-col items-end gap-2">
+          <button onClick={() => setRealMap((on) => !on)} className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] transition ${GLASS} ${realMap ? "text-white ring-1 ring-[#ff5a1f]/60" : "text-[#aab3c5] hover:text-white"}`}>
+            <Globe className="size-3.5" /> On the real map <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[#f0b862]">concept</span>
+          </button>
+          {realMap ? (
+            <p className={`max-w-[260px] rounded-xl px-3.5 py-2.5 text-xs leading-snug text-[#aab3c5] ${GLASS}`}>
+              The idea, not built yet: the plan is pinned to its real place on a map such as Google Maps, so a phone&apos;s GPS position lands on the right spot of the plan. The backdrop here is a drawing, not a real map.
+            </p>
+          ) : null}
+        </div>
+
         <div className={`pointer-events-none absolute bottom-7 left-1/2 flex -translate-x-1/2 items-center gap-5 rounded-full px-5 py-2 text-[13px] text-[#aab3c5] ${GLASS}`}>
           <span><b className="font-mono text-white">{draft.places.length}</b> places</span>
           <span><b className="font-mono text-white">{built.site.paths.length}</b> paths</span>
@@ -283,7 +401,7 @@ export default function Builder() {
       </main>
 
       {/* Right: the chosen place, the palette, and the way out. */}
-      <aside className={`m-4 flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto rounded-2xl p-5 ${GLASS}`}>
+      <aside className={`m-4 flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto rounded-2xl p-5 [scrollbar-width:none] ${GLASS}`}>
         <div>
           <div className={LABEL}>Add a place</div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -316,7 +434,9 @@ export default function Builder() {
         </div>
 
         <div className="mt-auto space-y-3 border-t border-white/10 pt-4">
-          {problems.length > 0 ? (
+          {draft.places.length === 0 ? (
+            <p className="text-[13px] leading-snug text-[#7b869c]">The map appears here after the draft. You can also add places by hand.</p>
+          ) : problems.length > 0 ? (
             <ul className="space-y-1.5">
               {problems.slice(0, 4).map((p) => (
                 <li key={p} className="flex gap-2 text-[13px] leading-snug text-[#f0b862]"><TriangleAlert className="mt-0.5 size-3.5 shrink-0" /> {p}</li>
