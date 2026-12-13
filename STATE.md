@@ -54,3 +54,13 @@
 - How it is made: `presentation/build/deck.html` (English slides) -> `python3 presentation/build/make-ro.py` writes `deck-ro.html` -> Chrome headless `--print-to-pdf`. Pictures used by the slides are in `presentation/build/img/`. The full-size originals in `presentation/images/` are not in git (25 MB).
 - `/builder?last` opens the builder with the last built draft (used for the screenshot).
 - Still not done: trailer (open question: show the event builder in it or not), merge into `main` and push (waiting for a yes), repo public, README for the jury, AI conversation export.
+
+## Hand-in (13 Dec, about 09:15)
+
+- `main` = everything, pushed; repo is public. Later commits (film builder card, recorder fix, this note) are local until pushed.
+- Video to upload: `recordings/sylo-film-v3.mp4` (174 s, 1920x1080): opening cards, live demo with both phones, event builder card, closing card. Checked by frames, not watched end to end. Do not use `sylo-film-v2.mp4` (green band).
+- Recorder: `node scripts/record-demo.mjs recordings/<name> 174 /film 165` (no window, full HD). `SHOW=1` records with a visible window.
+- All 8 help buttons checked through the API: right team kind suggested, sending works, route returned (tight / report / other go to the control room, no team).
+- AI conversation export: `recordings/ai-conversation.md` (git-ignored), emails and home folder name removed.
+- Live demo: Cloudflare quick tunnel + keep-awake for 4 h from 09:00. One shared app for all visitors.
+- Not done: music in the video, choosing between several built events (only the festival and the last built event exist).
