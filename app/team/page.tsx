@@ -10,7 +10,7 @@ import { getSite } from "@/components/api";
 import { usePoll } from "@/components/usePoll";
 import { TEAM } from "@/components/labels";
 
-const GLASS = "border border-white/[0.09] bg-[#10141d]/75 shadow-[0_8px_32px_rgba(0,0,0,0.35)] backdrop-blur-xl";
+const GLASS = "border border-white/[0.09] bg-[#10141d]/75 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl";
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 
 export default function Teams() {
@@ -24,7 +24,7 @@ export default function Teams() {
   const placeName = (id: string) => site?.places.find((p) => p.id === id)?.name ?? "";
 
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-[#070a10] text-white">
+    <div className="relative min-h-dvh overflow-hidden bg-[#070a10] text-[#e8ebf2]">
       {/* A faint survey grid and a glow, the same ground as the control room. */}
       <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.5]"
         style={{ backgroundImage: "linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px)", backgroundSize: "44px 44px" }} />
@@ -34,16 +34,16 @@ export default function Teams() {
           <Logo className="size-8 rounded-full" />
           <span className="text-sm font-semibold">Sylo Responder</span>
         </div>
-        <h1 className="text-[28px] font-bold leading-tight tracking-tight">Which team are you?</h1>
-        <p className="mt-1 text-[15px] text-[#9aa5ba]">Pick your callsign. This phone then follows that team.</p>
-        {!state ? <p className="mt-6 text-[#9aa5ba]">{error ?? "Loading the teams…"}</p> : null}
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight">Which team are you?</h1>
+        <p className="mt-1 text-[15px] text-[#aab3c5]">Pick your callsign. This phone then follows that team.</p>
+        {!state ? <p className="mt-6 text-[#aab3c5]">{error ?? "Loading the teams…"}</p> : null}
         {TEAM_KINDS.map((kind) => {
           const list = teams.filter((t) => t.kind === kind);
           if (list.length === 0) return null;
           const k = TEAM[kind];
           return (
             <section key={kind} className="mt-7">
-              <h2 className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-[#9aa5ba]">
+              <h2 className="mb-2.5 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#7b869c]">
                 <span className="size-2 rounded-full" style={{ background: k.hex }} /> {k.plural}
                 <span className="ml-auto tabular-nums normal-case tracking-normal">{list.filter((t) => t.status === "free").length} of {list.length} free</span>
               </h2>
@@ -52,10 +52,10 @@ export default function Teams() {
                   <Link key={t.id} href={`/team/${t.id}`}
                     className={`flex min-h-[84px] flex-col justify-center rounded-2xl px-4 py-2.5 transition-transform duration-150 active:scale-[0.97] ${GLASS}`}>
                     <span className="flex items-center gap-2">
-                      <span className="text-lg font-semibold leading-tight">{t.name}</span>
+                      <span className="text-base font-medium leading-tight">{t.name}</span>
                       <span className={`ml-auto size-2 rounded-full ${t.status === "free" ? "bg-[#34d27b]" : "bg-[#ffb020]"}`} aria-hidden />
                     </span>
-                    <span className="mt-0.5 truncate text-sm leading-tight text-[#9aa5ba]">{placeName(t.place)}</span>
+                    <span className="mt-0.5 truncate text-sm leading-tight text-[#aab3c5]">{placeName(t.place)}</span>
                     <span className={`mt-0.5 text-xs font-medium ${t.status === "free" ? "text-[#34d27b]" : "text-[#ffb020]"}`}>{t.status === "free" ? "Free" : "On a call"}</span>
                   </Link>
                 ))}
