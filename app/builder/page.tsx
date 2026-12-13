@@ -6,7 +6,7 @@
 // paths, the poles and the teams, and the whole app runs on the new site.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Camera, Check, FileUp, Globe, Loader2, Plus, Sparkles, Trash2, TriangleAlert, Users } from "lucide-react";
+import { ArrowLeft, Camera, Check, FileUp, Footprints, Globe, Loader2, Maximize, Minus, Plus, Sparkles, Trash2, TriangleAlert, Undo2, Users } from "lucide-react";
 import type { PlaceType } from "@/lib/shapes";
 import { BUILDER_TYPES, type Draft, type DraftPlace, buildSite } from "@/lib/builder";
 import { Logo } from "@/components/brand/logo";
@@ -25,6 +25,8 @@ const LOOK: Record<string, { name: string; fill: string; line: string }> = {
   security: { name: "Security post", fill: "#1d4ed8", line: "#60a5fa" },
   hub: { name: "Control room", fill: "#7c3aed", line: "#a78bfa" },
   backstage: { name: "Backstage", fill: "#334155", line: "#64748b" },
+  service: { name: "Emergency lane", fill: "#d9962f", line: "#fbbf24" },
+  gate: { name: "Emergency exit", fill: "#22c55e", line: "#86efac" },
 };
 
 /** A picture made small enough to send: drawn on a canvas and saved as JPEG. */
@@ -53,6 +55,29 @@ function readFile(file: File): Promise<string> {
   });
 }
 
+/** A number box that lets the person finish typing: the value is taken on Enter or when they leave the box. */
+function Num({ value, min, max, step, onCommit, label }: { value: number; min: number; max: number; step?: number; onCommit: (n: number) => void; label?: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    if (text === null) return;
+    const n = Number(text);
+    if (text.trim() !== "" && Number.isFinite(n)) onCommit(Math.min(max, Math.max(min, Math.round(n))));
+    setText(null);
+  };
+  return (
+    <input
+      type="number" min={min} max={max} step={step} aria-label={label}
+      className={`${FIELD} select-text font-mono`}
+      value={text ?? value}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+    />
+  );
+}
+
+type View = { x: number; y: number; w: number };
+
 const STEP = "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold";
 
 type Drag = { i: number; mode: "move" | "size"; x: number; y: number; from: DraftPlace };
@@ -73,6 +98,30 @@ export default function Builder() {
   const [using, setUsing] = useState<"main" | "custom">("main");
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
+  // The part of the plot on screen: its top-left corner and its width, in metres. Null shows the whole plot.
+  const [view, setView] = useState<View | null>(null);
+  const pan = useRef<{ x: number; y: number; from: View } | null>(null);
+  // The place type being drawn: click it in the palette, then drag on the plan.
+  const [tool, setTool] = useState<PlaceType | null>(null);
+  const [ground, setGround] = useState(false);
+  const history = useRef<Draft[]>([]);
+  const remember = () => { history.current = [...history.current.slice(-40), draft]; };
+  const undo = () => {
+    const back = history.current.pop();
+    if (back) { setDraft(back); setPicked(null); }
+  };
+  const vb = view ?? { x: 0, y: 0, w: draft.width };
+  const vbH = (vb.w * draft.height) / draft.width;
+  const zoom = draft.width / vb.w;
+  function zoomBy(factor: number, about?: { x: number; y: number }) {
+    const w = Math.min(draft.width, Math.max(draft.width / 8, vb.w / factor));
+    if (w >= draft.width) return setView(null);
+    const h = (w * draft.height) / draft.width;
+    const at = about ?? { x: vb.x + vb.w / 2, y: vb.y + vbH / 2 };
+    const x = at.x - ((at.x - vb.x) / vb.w) * w;
+    const y = at.y - ((at.y - vb.y) / vbH) * h;
+    setView({ x: Math.min(draft.width - w, Math.max(0, x)), y: Math.min(draft.height - h, Math.max(0, y)), w });
+  }
 
   useEffect(() => {
     fetch("/api/builder").then((r) => r.json()).then((got: { using: "main" | "custom"; draft: Draft | null }) => {
@@ -90,14 +139,47 @@ export default function Builder() {
   const selected = picked !== null ? draft.places[picked] : null;
 
   const change = (i: number, next: Partial<DraftPlace>) => setDraft((d) => ({ ...d, places: d.places.map((p, n) => (n === i ? { ...p, ...next } : p)) }));
-  const snap = (n: number) => Math.round(n / 10) * 10;
+  const snap = (n: number) => Math.round(n / 5) * 5;
+  /** A new plot size: the places that would fall outside are pulled back in. */
+  function resize(next: { width?: number; height?: number }) {
+    remember();
+    setView(null);
+    setDraft((d) => {
+      const width = next.width ?? d.width;
+      const height = next.height ?? d.height;
+      const places = d.places.map((p) => {
+        const w = Math.min(p.width, width - 20);
+        const h = Math.min(p.height, height - 20);
+        return { ...p, width: w, height: h, x: Math.min(width - 10 - w, Math.max(10, p.x)), y: Math.min(height - 10 - h, Math.max(10, p.y)) };
+      });
+      return { ...d, width, height, places };
+    });
+  }
 
   function metres(e: { clientX: number; clientY: number }) {
     const box = svg.current!.getBoundingClientRect();
-    return { x: ((e.clientX - box.left) / box.width) * draft.width, y: ((e.clientY - box.top) / box.height) * draft.height };
+    return { x: vb.x + ((e.clientX - box.left) / box.width) * vb.w, y: vb.y + ((e.clientY - box.top) / box.height) * vbH };
+  }
+  /** On the empty plan: draws a new place when a type is chosen, or slides the view when zoomed in. */
+  function downOnPlan(e: React.PointerEvent) {
+    const at = metres(e);
+    svg.current?.setPointerCapture(e.pointerId);
+    if (tool) {
+      remember();
+      const place: DraftPlace = { name: `${LOOK[tool].name} ${draft.places.filter((p) => p.type === tool).length + 1}`, type: tool, x: snap(at.x), y: snap(at.y), width: 10, height: 10 };
+      setDraft((d) => ({ ...d, places: [...d.places, place] }));
+      drag.current = { i: draft.places.length, mode: "size", x: at.x, y: at.y, from: place };
+      setPicked(draft.places.length);
+      return;
+    }
+    setPicked(null);
+    if (view) pan.current = { x: e.clientX, y: e.clientY, from: view };
   }
   function down(e: React.PointerEvent, i: number, mode: "move" | "size") {
+    // While a type is chosen, a drag draws a new place even on top of another one (a lane across a field).
+    if (tool) return;
     e.stopPropagation();
+    remember();
     svg.current?.setPointerCapture(e.pointerId);
     const at = metres(e);
     drag.current = { i, mode, x: at.x, y: at.y, from: draft.places[i] };
@@ -105,6 +187,17 @@ export default function Builder() {
   }
   function move(e: React.PointerEvent) {
     const d = drag.current;
+    if (!d && pan.current && view) {
+      const box = svg.current!.getBoundingClientRect();
+      const from = pan.current.from;
+      const h = (from.w * draft.height) / draft.width;
+      setView({
+        w: from.w,
+        x: Math.min(draft.width - from.w, Math.max(0, from.x - ((e.clientX - pan.current.x) / box.width) * from.w)),
+        y: Math.min(draft.height - h, Math.max(0, from.y - ((e.clientY - pan.current.y) / box.height) * h)),
+      });
+      return;
+    }
     if (!d) return;
     const at = metres(e);
     const dx = at.x - d.x;
@@ -116,23 +209,32 @@ export default function Builder() {
       });
     } else {
       change(d.i, {
-        width: Math.min(draft.width - 10 - d.from.x, Math.max(20, snap(d.from.width + dx))),
-        height: Math.min(draft.height - 10 - d.from.y, Math.max(20, snap(d.from.height + dy))),
+        width: Math.min(draft.width - 10 - d.from.x, Math.max(10, snap(d.from.width + dx))),
+        height: Math.min(draft.height - 10 - d.from.y, Math.max(10, snap(d.from.height + dy))),
       });
     }
   }
   function up(e: React.PointerEvent) {
+    // A place drawn with a single click gets a size that can be seen and grabbed.
+    const d = drag.current;
+    if (d && tool) {
+      setDraft((now) => ({ ...now, places: now.places.map((p, n) => (n === d.i && p.width <= 10 && p.height <= 10 ? { ...p, width: 50, height: 50 } : p)) }));
+      setTool(null);
+    }
     drag.current = null;
+    pan.current = null;
     svg.current?.releasePointerCapture(e.pointerId);
   }
 
   function add(type: PlaceType, label?: string) {
     const size = type === "arena" ? [200, 120] : type === "stage" ? [160, 50] : type === "food" ? [120, 80] : [50, 50];
+    remember();
     const place: DraftPlace = { name: label?.trim() || `${LOOK[type].name} ${draft.places.filter((p) => p.type === type).length + 1}`, type, x: snap(draft.width / 2 - size[0] / 2), y: snap(draft.height / 2 - size[1] / 2), width: size[0], height: size[1] };
     setDraft((d) => ({ ...d, places: [...d.places, place] }));
     setPicked(draft.places.length);
   }
   function remove(i: number) {
+    remember();
     setDraft((d) => ({ ...d, places: d.places.filter((_, n) => n !== i) }));
     setPicked(null);
   }
@@ -140,11 +242,38 @@ export default function Builder() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       const typing = ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement)?.tagName);
-      if (!typing && picked !== null && (e.key === "Delete" || e.key === "Backspace")) remove(picked);
+      if (typing) return;
+      if (e.key === "Escape") setTool(null);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+      if (picked === null) return;
+      if (e.key === "Delete" || e.key === "Backspace") remove(picked);
+      // The arrow keys move the chosen place one step of 5 m.
+      const by = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[e.key];
+      const p = draft.places[picked];
+      if (by && p) {
+        e.preventDefault();
+        change(picked, { x: Math.min(draft.width - 10 - p.width, Math.max(10, p.x + by[0])), y: Math.min(draft.height - 10 - p.height, Math.max(10, p.y + by[1])) });
+      }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
+
+  // The wheel zooms around the pointer. Set by hand, because React's own wheel listener cannot stop the page from scrolling.
+  const wheel = useRef<(e: WheelEvent) => void>(() => {});
+  useEffect(() => {
+    wheel.current = (e: WheelEvent) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, metres(e));
+    };
+  });
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const on = (e: WheelEvent) => wheel.current(e);
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  }, []);
 
   async function takePlan(file: File | undefined) {
     if (!file) return;
@@ -282,7 +411,7 @@ export default function Builder() {
             <label className={LABEL}>Expected people</label>
             <div className="flex items-center gap-3">
               <Users className="size-4 shrink-0 text-[#7b869c]" />
-              <input type="number" min={500} max={500000} step={500} className={`${FIELD} select-text font-mono`} value={draft.people} onChange={(e) => setDraft({ ...draft, people: Number(e.target.value) })} />
+              <Num label="Expected people" min={500} max={500000} step={500} value={draft.people} onCommit={(n) => setDraft({ ...draft, people: n })} />
             </div>
             <input type="range" min={1000} max={200000} step={1000} value={Math.min(200000, draft.people)} onChange={(e) => setDraft({ ...draft, people: Number(e.target.value) })} className="mt-2 w-full accent-[#ff5a1f]" />
             {draft.places.length > 0 ? (
@@ -292,11 +421,11 @@ export default function Builder() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={LABEL}>Plot width, m</label>
-              <input type="number" min={200} max={3000} step={50} className={`${FIELD} select-text font-mono`} value={draft.width} onChange={(e) => setDraft({ ...draft, width: Math.max(200, Number(e.target.value) || 200) })} />
+              <Num label="Plot width" min={200} max={3000} step={10} value={draft.width} onCommit={(n) => resize({ width: Math.round(n / 10) * 10 })} />
             </div>
             <div>
               <label className={LABEL}>Plot height, m</label>
-              <input type="number" min={200} max={3000} step={50} className={`${FIELD} select-text font-mono`} value={draft.height} onChange={(e) => setDraft({ ...draft, height: Math.max(200, Number(e.target.value) || 200) })} />
+              <Num label="Plot height" min={200} max={3000} step={10} value={draft.height} onCommit={(n) => resize({ height: Math.round(n / 10) * 10 })} />
             </div>
           </div>
           <textarea rows={2} placeholder="Anything the plan does not say (optional)" className={`${FIELD} select-text resize-none`} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -325,12 +454,12 @@ export default function Builder() {
       >
         <svg
           ref={svg}
-          viewBox={`0 0 ${draft.width} ${draft.height}`}
+          viewBox={`${vb.x} ${vb.y} ${vb.w} ${vbH}`}
           className="max-h-full max-w-full rounded-xl ring-1 ring-white/10"
-          style={{ aspectRatio: `${draft.width} / ${draft.height}`, background: "#0b0f17", touchAction: "none", width: "100%" }}
+          style={{ aspectRatio: `${draft.width} / ${draft.height}`, background: "#0b0f17", touchAction: "none", width: "100%", cursor: tool ? "crosshair" : view ? "grab" : undefined }}
           onPointerMove={move}
           onPointerUp={up}
-          onPointerDown={() => setPicked(null)}
+          onPointerDown={downOnPlan}
         >
           <defs>
             <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
@@ -361,6 +490,18 @@ export default function Builder() {
             const b = centre(path.to);
             return <line key={`${path.from}>${path.to}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="rgba(255,255,255,0.16)" strokeWidth="3" strokeDasharray="2 9" strokeLinecap="round" />;
           })}
+          {/* The ground as the routes and the crowd see it. */}
+          {ground && built.site.walkable ? built.site.walkable.grid.flatMap((line, r) => {
+            const runs: React.ReactNode[] = [];
+            for (let c = 0; c < line.length; ) {
+              let end = c;
+              while (end < line.length && line[end] === line[c]) end += 1;
+              const fill = line[c] === "#" ? "#ef4444" : line[c] === "e" ? "#fbbf24" : line[c] === "s" ? "#60a5fa" : "#22c55e";
+              runs.push(<rect key={`${r}-${c}`} x={c * 10} y={r * 10} width={(end - c) * 10} height={10} fill={fill} opacity={line[c] === "." ? 0.1 : 0.34} style={{ pointerEvents: "none" }} />);
+              c = end;
+            }
+            return runs;
+          }) : null}
           {built.site.poles.map((pole) => <circle key={pole.id} cx={pole.x} cy={pole.y} r="3.2" fill="#0b0f17" stroke="#a3afc6" strokeWidth="1.4" />)}
 
           {draft.places.map((p, i) => {
@@ -368,12 +509,12 @@ export default function Builder() {
             const on = picked === i;
             const size = Math.max(9, Math.min(16, p.width / 9));
             return (
-              <g key={i} style={{ cursor: "grab" }} onPointerDown={(e) => down(e, i, "move")}>
+              <g key={i} style={{ cursor: tool ? "crosshair" : "grab" }} onPointerDown={(e) => down(e, i, "move")}>
                 <rect x={p.x} y={p.y} width={p.width} height={p.height} rx="6" fill={look.fill} fillOpacity={on ? 0.42 : 0.24} stroke={on ? "#ffffff" : look.line} strokeWidth={on ? 2.5 : 1.5} style={{ transition: "fill-opacity 120ms, stroke 120ms" }} />
                 <text x={p.x + p.width / 2} y={p.y + p.height / 2} textAnchor="middle" dominantBaseline="central" fontSize={size} fill="#e8ebf2" style={{ pointerEvents: "none", letterSpacing: "0.04em", textTransform: "uppercase" }}>
                   {p.name.length * size * 0.62 > p.width ? p.name.slice(0, Math.max(3, Math.floor(p.width / (size * 0.62)))) : p.name}
                 </text>
-                {on ? <rect x={p.x + p.width - 8} y={p.y + p.height - 8} width="16" height="16" rx="4" fill="#ffffff" style={{ cursor: "nwse-resize" }} onPointerDown={(e) => down(e, i, "size")} /> : null}
+                {on ? <rect x={p.x + p.width - 8 / zoom} y={p.y + p.height - 8 / zoom} width={16 / zoom} height={16 / zoom} rx={4 / zoom} fill="#ffffff" style={{ cursor: "nwse-resize" }} onPointerDown={(e) => down(e, i, "size")} /> : null}
               </g>
             );
           })}
@@ -390,7 +531,33 @@ export default function Builder() {
           </label>
         ) : null}
 
+        <div className={`absolute bottom-7 right-4 flex items-center gap-1 rounded-full p-1 ${GLASS}`}>
+          <button title="Undo (Ctrl or Cmd + Z)" onClick={undo} className="grid size-8 place-items-center rounded-full text-[#aab3c5] transition hover:bg-white/10 hover:text-white"><Undo2 className="size-4" /></button>
+          <span className="mx-0.5 h-4 w-px bg-white/10" />
+          <button title="Zoom out" onClick={() => zoomBy(1 / 1.4)} className="grid size-8 place-items-center rounded-full text-[#aab3c5] transition hover:bg-white/10 hover:text-white"><Minus className="size-4" /></button>
+          <span className="w-11 text-center font-mono text-xs text-[#aab3c5]">{Math.round(zoom * 100)}%</span>
+          <button title="Zoom in" onClick={() => zoomBy(1.4)} className="grid size-8 place-items-center rounded-full text-[#aab3c5] transition hover:bg-white/10 hover:text-white"><Plus className="size-4" /></button>
+          <button title="Whole plot" onClick={() => setView(null)} className="grid size-8 place-items-center rounded-full text-[#aab3c5] transition hover:bg-white/10 hover:text-white"><Maximize className="size-4" /></button>
+        </div>
+
+        {tool ? (
+          <div className={`pointer-events-none absolute left-1/2 top-7 -translate-x-1/2 rounded-full px-4 py-1.5 text-[13px] text-white ring-1 ring-[#ff5a1f]/60 ${GLASS}`}>
+            Drag on the plan to draw: <b>{LOOK[tool].name}</b> <span className="text-[#7b869c]">· Esc to cancel</span>
+          </div>
+        ) : null}
+
         <div className="absolute right-4 top-7 flex flex-col items-end gap-2">
+          <button onClick={() => setGround((on) => !on)} className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] transition ${GLASS} ${ground ? "text-white ring-1 ring-[#22c55e]/60" : "text-[#aab3c5] hover:text-white"}`}>
+            <Footprints className="size-3.5" /> Walkable ground
+          </button>
+          {ground ? (
+            <div className={`flex flex-col gap-1 rounded-xl px-3.5 py-2.5 text-xs text-[#aab3c5] ${GLASS}`}>
+              <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-[#22c55e]/50" /> Open to everyone</span>
+              <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-[#fbbf24]" /> Emergency lane, kept clear</span>
+              <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-[#60a5fa]" /> Staff only</span>
+              <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-[#ef4444]" /> Nobody walks here</span>
+            </div>
+          ) : null}
           <button onClick={() => setRealMap((on) => !on)} className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] transition ${GLASS} ${realMap ? "text-white ring-1 ring-[#ff5a1f]/60" : "text-[#aab3c5] hover:text-white"}`}>
             <Globe className="size-3.5" /> On the real map <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[#f0b862]">concept</span>
           </button>
@@ -413,10 +580,11 @@ export default function Builder() {
       {/* Right: the chosen place, the palette, and the way out. */}
       <aside className={`m-4 flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto rounded-2xl p-5 [scrollbar-width:none] ${GLASS}`}>
         <div>
-          <div className={LABEL}>Add a place</div>
+          <div className={LABEL}>Draw a place</div>
+          <p className="mb-2 text-xs leading-snug text-[#7b869c]">Pick a type, then drag on the plan where it goes.</p>
           <div className="grid grid-cols-2 gap-1.5">
             {BUILDER_TYPES.map((type) => (
-              <button key={type} onClick={() => add(type)} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-left text-[13px] transition hover:bg-white/[0.09]">
+              <button key={type} title="Click, then drag on the plan. Double-click to drop one in the middle." onClick={() => setTool(tool === type ? null : type)} onDoubleClick={() => { setTool(null); add(type); }} className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[13px] transition ${tool === type ? "border-[#ff5a1f] bg-[#ff5a1f]/15 text-white" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.09]"}`}>
                 <span className="size-2.5 shrink-0 rounded-sm" style={{ background: LOOK[type].fill }} />
                 <span className="truncate">{LOOK[type].name}</span>
                 <Plus className="ml-auto size-3.5 shrink-0 text-[#7b869c]" />
@@ -439,7 +607,7 @@ export default function Builder() {
               <span className="size-2.5 shrink-0 rounded-sm bg-[#0b0f17] ring-1 ring-white/40" /> No-go area: a lake, a building, a fenced zone <Plus className="ml-auto size-3.5 shrink-0" />
             </button>
           </div>
-          <p className="mt-2 text-xs leading-snug text-[#7b869c]">Walkable ground: everything inside the plot, except stages, backstage, the control room and the no-go areas. Routes and the crowd never cross those.</p>
+          <p className="mt-2 text-xs leading-snug text-[#7b869c]">Everything inside the plot is walkable, except stages, backstage, the control room and no-go areas. Draw an <b className="text-[#fbbf24]">emergency lane</b> where teams must always get through: routes prefer it. Turn on “Walkable ground” above the plan to see the result.</p>
         </div>
 
         <div className="border-t border-white/10 pt-4">
@@ -450,13 +618,21 @@ export default function Builder() {
               <select className={FIELD} value={selected.type} onChange={(e) => change(picked, { type: e.target.value as PlaceType })}>
                 {BUILDER_TYPES.map((type) => <option key={type} value={type} className="bg-[#10141d]">{LOOK[type].name}</option>)}
               </select>
+              <div className="grid grid-cols-4 gap-1.5">
+                {(["x", "y", "width", "height"] as const).map((k) => (
+                  <label key={k} className="text-[10px] uppercase tracking-wider text-[#7b869c]">
+                    {k === "width" ? "wide" : k === "height" ? "tall" : k}
+                    <Num label={k} min={10} max={3000} step={5} value={selected[k]} onCommit={(n) => { remember(); change(picked, { [k]: Math.round(n / 5) * 5 }); }} />
+                  </label>
+                ))}
+              </div>
               <div className="flex items-center justify-between text-xs text-[#7b869c]">
                 <span className="font-mono">{selected.width} × {selected.height} m</span>
                 <button onClick={() => remove(picked)} className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[#f97066] transition hover:bg-[#d92d20]/15"><Trash2 className="size-3.5" /> Remove</button>
               </div>
             </div>
           ) : (
-            <p className="text-[13px] leading-snug text-[#7b869c]">Click a box to rename it. Drag it to move it. Drag its white corner to resize it.</p>
+            <p className="text-[13px] leading-snug text-[#7b869c]">Click a box to rename it. Drag it to move it, or use the arrow keys. Drag its white corner to resize it. Scroll to zoom.</p>
           )}
         </div>
 

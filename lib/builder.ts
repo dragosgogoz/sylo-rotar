@@ -14,7 +14,9 @@ export type Pole = { id: string; label: string; x: number; y: number; place: str
 export type SetLine = { artist: string; stage: string; set_start: string; set_end: string; expected_crowd: number };
 export type Built = { site: Site & { poles: Pole[] }; teams: TeamSeed[]; schedule: SetLine[]; people: number; problems: string[] };
 
-export const BUILDER_TYPES: PlaceType[] = ["stage", "arena", "food", "entrance", "junction", "medical", "security", "hub", "backstage"];
+export const BUILDER_TYPES: PlaceType[] = ["stage", "arena", "food", "entrance", "junction", "medical", "security", "hub", "backstage", "service", "gate"];
+/** Boxes sit on a finer net than the ground's squares, so they can follow a plan closely. */
+const STEP = 5;
 const CELL = 10;
 const POLE_EVERY_M = 70;
 /** Ground nobody walks on. */
@@ -40,10 +42,10 @@ export function tidy(draft: Draft): Draft {
   const width = Math.round(Math.min(3000, Math.max(200, Number(draft.width) || 800)) / CELL) * CELL;
   const height = Math.round(Math.min(3000, Math.max(200, Number(draft.height) || 600)) / CELL) * CELL;
   const places = (Array.isArray(draft.places) ? draft.places : []).slice(0, 60).map((p) => {
-    const w = Math.min(width - 2 * CELL, Math.max(2 * CELL, Math.round((Number(p.width) || 40) / CELL) * CELL));
-    const h = Math.min(height - 2 * CELL, Math.max(2 * CELL, Math.round((Number(p.height) || 40) / CELL) * CELL));
-    const x = Math.min(width - CELL - w, Math.max(CELL, Math.round((Number(p.x) || 0) / CELL) * CELL));
-    const y = Math.min(height - CELL - h, Math.max(CELL, Math.round((Number(p.y) || 0) / CELL) * CELL));
+    const w = Math.min(width - 2 * CELL, Math.max(CELL, Math.round((Number(p.width) || 40) / STEP) * STEP));
+    const h = Math.min(height - 2 * CELL, Math.max(CELL, Math.round((Number(p.height) || 40) / STEP) * STEP));
+    const x = Math.min(width - CELL - w, Math.max(CELL, Math.round((Number(p.x) || 0) / STEP) * STEP));
+    const y = Math.min(height - CELL - h, Math.max(CELL, Math.round((Number(p.y) || 0) / STEP) * STEP));
     const type = BUILDER_TYPES.includes(p.type) ? p.type : "junction";
     return { name: String(p.name || type).slice(0, 40), type, x, y, width: w, height: h };
   });
@@ -123,6 +125,8 @@ export function buildSite(input: Draft): Built {
       const edge = r === 0 || c === 0 || r === rows - 1 || c === cols - 1;
       const on = places.filter((p) => at.x >= p.x && at.x < p.x + p.width && at.y >= p.y && at.y < p.y + p.height);
       if (edge || on.some((p) => SOLID.includes(p.type))) line += "#";
+      // An emergency lane drawn by the organiser stays a lane wherever it crosses a field or a crossing.
+      else if (on.some((p) => p.type === "service")) line += "e";
       else if (on.length > 0 && on.every((p) => p.type === "medical" || p.type === "security")) line += "s";
       else line += ".";
     }

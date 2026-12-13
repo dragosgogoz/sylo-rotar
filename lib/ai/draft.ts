@@ -28,6 +28,7 @@ function question(ask: Ask, file: string | null, photos: string[] = []): string 
     "Each stage has one or two arenas right in front of it. Arenas must not overlap each other. Big fields are split into a front and a back arena.",
     "Include at least two medical posts, two security posts, two entrances, food areas and junctions between the big areas. Size the fields for the number of people (about 2 people per square metre when full).",
     "Names are short and in English, each one different.",
+    '"service" is an emergency lane kept clear for the teams (a long thin box); "gate" is an emergency exit. Use them only where the plan shows them.',
     'Anything inside the plot that people cannot walk on (a lake, a building, a fenced zone) is a box of type "backstage" named "No-go area" plus what it is.',
   ].filter(Boolean).join("\n");
 }
