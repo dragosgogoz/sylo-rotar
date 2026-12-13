@@ -100,14 +100,22 @@ export function CameraWatcher({ cameras }: { cameras: { id: string; clip: string
   );
 }
 
-export function CameraTiles({ cameras, now, watching, placeName }: {
+export function CameraTiles({ cameras: all, now, watching, placeName, only, onAll }: {
+  /** Show this camera alone, large: the one picked on the map. */
+  only?: string | null;
+  onAll?: () => void;
   cameras: CameraView[];
   now: string;
   watching: boolean;
   placeName: (id: string) => string;
 }) {
+  const picked = only ? all.filter((c) => c.id === only) : [];
+  const cameras = picked.length > 0 ? picked : all;
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <div className={picked.length > 0 ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}>
+      {picked.length > 0 && onAll ? (
+        <button onClick={onAll} className="justify-self-start rounded-lg border border-white/10 px-2.5 py-1 text-[13px] text-[#aab3c5] hover:bg-white/5 hover:text-white">← All {all.length} cameras</button>
+      ) : null}
       {cameras.map((c) => {
         const r = c.reading;
         const reading = c.busy;

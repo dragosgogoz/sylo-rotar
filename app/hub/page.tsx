@@ -48,6 +48,8 @@ export default function Hub() {
   const [pickedTeam, setPickedTeam] = useState<string | null>(null);
   const [code, setCode] = useState<{ title: string; path: string } | null>(null);
   const [dock, setDock] = useState<DockItem | null>(null);
+  /** The camera picked on the map: the Cameras panel then shows it alone. */
+  const [oneCamera, setOneCamera] = useState<string | null>(null);
   const [allTeams, setAllTeams] = useState(false);
   const [legend, setLegend] = useState(false);
   const [closedOpen, setClosedOpen] = useState(false);
@@ -198,6 +200,7 @@ export default function Hub() {
   }
   const watchedOnce = useRef(false);
   function openDock(item: DockItem) {
+    setOneCamera(null); // the dock's own button shows every camera
     if (dock === item) {
       setDock(null);
       setPacking(false);
@@ -393,7 +396,7 @@ export default function Hub() {
       <div className="absolute inset-0">
         {site ? (
           <SiteMap site={site} state={state} routes={routes} selectedCase={picked} theme="dark" chrome="glass"
-            inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide} cameraPlaces={cameraPlaces} cameras={cameraMarks} onSelectCamera={() => setDock("cameras")}
+            inset={{ top: 68, bottom: 88, left: stackInset }} focus={focus} callout={callout} hide={hide} cameraPlaces={cameraPlaces} cameras={cameraMarks} onSelectCamera={(id) => { setOneCamera(id); setDock("cameras"); }}
             onSelectCase={armed ? undefined : (id) => pickCase(picked === id ? null : id)}
             onSelectTeam={armed ? undefined : (id) => { setPicked(null); setPickedTeam(pickedTeam === id ? null : id); }}
             onPickPoint={testKind ? testCallAt : packing ? packAt : undefined} className="h-full w-full" />
@@ -617,7 +620,7 @@ export default function Hub() {
                         </span>
                         <Switch checked={watching} onCheckedChange={setWatching} className="data-checked:bg-[#e23d14] data-unchecked:bg-white/15 [&>span]:!bg-white" />
                       </label>
-                      <CameraTiles cameras={cameras} now={state?.now ?? ""} watching={watching} placeName={placeName} />
+                      <CameraTiles only={oneCamera} onAll={() => setOneCamera(null)} cameras={cameras} now={state?.now ?? ""} watching={watching} placeName={placeName} />
                       <p className="text-[12px] leading-snug text-[#7b869c]">
                         An estimate, not a head count. A reading sets the crowd level of its zones for one minute; after that the simulated crowd answers again.
                       </p>

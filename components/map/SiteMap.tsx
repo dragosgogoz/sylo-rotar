@@ -771,7 +771,7 @@ export function SiteMap({
             </path>
             {/* On a phone: small chevrons along the line, so the direction reads at a glance. */}
             {compact ? chevronsAlong(line, wide * 9).map((v, i) => (
-              <path key={i} d={`M${-wide * 0.5},${-wide * 0.62} L${wide * 0.34},0 L${-wide * 0.5},${wide * 0.62}`} stroke={c.plate} strokeWidth={wide * 0.3}
+              <path key={i} d={`M${-wide * 0.5},${-wide * 0.62} L${wide * 0.34},0 L${-wide * 0.5},${wide * 0.62}`} stroke="#ffffff" strokeWidth={wide * 0.34} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={0.95}
                 transform={`translate(${v.x} ${v.y}) rotate(${v.angle})`} />
             )) : null}
             {/* Where the team goes into the crowd: a bar across the line. */}
