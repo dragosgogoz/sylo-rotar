@@ -35,7 +35,8 @@ createServer((req, res) => {
 const profile = mkdtempSync(path.join(tmpdir(), "sylo-rec-"));
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
   `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`, "--no-first-run", "--no-default-browser-check",
-  "--auto-accept-this-tab-capture", "--autoplay-policy=no-user-gesture-required", "--window-size=1600,940", "--window-position=0,0",
+  "--auto-accept-this-tab-capture", "--autoplay-policy=no-user-gesture-required", // Without a window Chrome can be 1920x1080 on any screen, and shows no "sharing this tab" bar.
+  ...(process.env.SHOW ? ["--window-size=1600,940", "--window-position=0,0"] : ["--headless=new", "--window-size=1920,1223", "--hide-scrollbars"]),
   "--force-device-scale-factor=1", `http://localhost:3000${PAGE}`,
 ], { stdio: "ignore" });
 
@@ -64,11 +65,12 @@ const run = async (expression) => {
 await sleep(5000);
 await send("Page.bringToFront");
 await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+
 await sleep(500);
 console.log("start:", await run(`(async () => {
   const post = (u, b) => fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
   if (${JSON.stringify(PAGE)} === "/hub") await post("/api/sim", { action: "reset" });
-  const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: true });
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false, preferCurrentTab: true });
   const type = MediaRecorder.isTypeSupported("video/mp4;codecs=avc1.640028") ? "video/mp4;codecs=avc1.640028" : "video/webm;codecs=vp9";
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6000000 });
   const parts = [];
@@ -78,6 +80,8 @@ console.log("start:", await run(`(async () => {
     await fetch("http://127.0.0.1:${SINK}/" + (type.includes("webm") ? "webm" : "mp4"), { method: "POST", body: new Blob(parts, { type }) });
   };
   window.__rec = rec;
+  // Let the picture settle to its final size before the first frame is taken.
+  await new Promise((r) => setTimeout(r, 2500));
   rec.start(1000);
   await new Promise((r) => setTimeout(r, ${JSON.stringify(PAGE)} === "/hub" ? 2500 : 800));
   if (${JSON.stringify(PAGE)} === "/hub") await post("/api/demo", { action: "start" });

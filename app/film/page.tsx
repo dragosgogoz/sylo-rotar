@@ -18,12 +18,13 @@ const CARDS = [
   { at: 8, big: "Sylo", small: "The help line for a festival crowd. One tap to ask. The fastest way for the team." },
 ];
 const INTRO_S = 12.5;
+const BUILDER_S = 9;
 const PHONE = { w: 390, h: 800, scale: 0.43 };
 
 export default function Film() {
   const [started, setStarted] = useState<number | null>(null);
   const [clock, setClock] = useState(0);
-  const [ended, setEnded] = useState(false);
+  const [endedAt, setEndedAt] = useState<number | null>(null);
   const sawDemo = useRef(false);
   const asked = useRef(false);
   const { data: state } = usePoll<State>(started === null ? null : "/api/state");
@@ -50,10 +51,14 @@ export default function Film() {
   useEffect(() => {
     if (!state) return;
     if (state.demo) sawDemo.current = true;
-    else if (sawDemo.current) setEnded(true);
+    else if (sawDemo.current) setEndedAt((was) => was ?? Date.now());
   }, [state]);
 
   const intro = started !== null && clock < INTRO_S;
+  // After the story: first the event builder (a still of the real page), then the closing card.
+  const sinceEnd = endedAt === null || started === null ? null : clock - (endedAt - started) / 1000;
+  const builderCard = sinceEnd !== null && sinceEnd < BUILDER_S;
+  const ended = sinceEnd !== null && sinceEnd >= BUILDER_S;
   const card = [...CARDS].reverse().find((c) => clock >= c.at) ?? CARDS[0];
 
   // The phones follow the newest call that has a team; the fan's phone shows that call's beacon.
@@ -91,7 +96,21 @@ export default function Film() {
       </div>
 
       <div
-        className="absolute inset-0 grid place-items-center bg-[#05070b]/95 text-center transition-opacity duration-1000"
+        className="absolute inset-0 flex flex-col items-center justify-center gap-7 bg-[#05070b] px-16 text-center transition-opacity duration-1000"
+        style={{ opacity: builderCard ? 1 : 0, pointerEvents: "none" }}
+      >
+        <div>
+          <div className="text-sm uppercase tracking-[0.3em] text-[#22c55e]">Ready for any event</div>
+          <div className="mt-3 text-5xl font-semibold tracking-tight">Upload the site plan. AI drafts the map.</div>
+          <div className="mt-3 text-2xl text-[#aab3c5]">The organiser corrects it, and the whole app runs on the new event.</div>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/film/builder.png" alt="The event builder" className="max-h-[62%] rounded-2xl border border-white/10 shadow-2xl" />
+        <div className="text-sm uppercase tracking-[0.2em] text-[#7b869c]">Real screen: the event builder</div>
+      </div>
+
+      <div
+        className="absolute inset-0 grid place-items-center bg-[#05070b] text-center transition-opacity duration-1000"
         style={{ opacity: ended ? 1 : 0, pointerEvents: "none" }}
       >
         <div>
