@@ -585,10 +585,10 @@ export function SiteMap({
       {(hide?.heat ? [] : state?.crowd ? site.places.filter((one) => cameraPlaces?.includes(one.id)) : site.places).map((p) => {
         const level = state?.level[p.id] ?? 1;
         if (p.type === "arena") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} opacity={level === 1 ? 0.7 : 1} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={6} fill={c.heat[level]} opacity={state?.crowd ? (level === 1 ? 0 : 0.34) : level === 1 ? 0.7 : 1} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
         }
         if (level >= 3 && p.type !== "stage" && p.type !== "backstage" && p.type !== "gate") {
-          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={9} fill={c.heat[level]} opacity={0.75} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
+          return <rect key={p.id} x={p.x} y={p.y} width={p.width} height={p.height} rx={9} fill={c.heat[level]} opacity={state?.crowd ? 0.34 : 0.75} style={compact ? undefined : { transition: "fill 1.2s ease" }} />;
         }
         return null;
       })}
