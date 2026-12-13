@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" width="1350" height="900" font-family="Helvetica, Arial, sans-serif">
+  <rect width="900" height="600" fill="#0f3a6b"/>
+  <defs><pattern id="g" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#2a5a92" stroke-width="0.6"/></pattern></defs>
+  <rect width="900" height="600" fill="url(#g)"/>
+  <g fill="none" stroke="#e9f2ff" stroke-width="2.2" stroke-linejoin="round">
+    <path d="M22 70 L878 70 L878 578 L22 578 Z" stroke-dasharray="10 5"/>
+    <path d="M0 26 C150 10 300 44 450 26 S750 8 900 30" stroke="#8fc2ff" stroke-width="14" opacity="0.55"/>
+    <rect x="300" y="84" width="300" height="56"/>
+    <rect x="612" y="84" width="96" height="56" stroke-dasharray="5 4"/>
+    <rect x="262" y="150" width="376" height="96"/>
+    <rect x="262" y="246" width="376" height="92"/>
+    <rect x="40" y="250" width="50" height="140"/>
+    <rect x="98" y="246" width="140" height="150"/>
+    <rect x="730" y="150" width="124" height="230" stroke-dasharray="3 3"/>
+    <rect x="392" y="372" width="116" height="84"/>
+    <rect x="662" y="96" width="0" height="0"/>
+    <rect x="186" y="150" width="56" height="50"/>
+    <rect x="662" y="260" width="52" height="50"/>
+    <rect x="262" y="430" width="56" height="50"/>
+    <rect x="590" y="430" width="56" height="50"/>
+    <rect x="40" y="90" width="90" height="54"/>
+    <rect x="392" y="520" width="116" height="48"/>
+    <rect x="812" y="420" width="56" height="110"/>
+    <path d="M450 456 V520 M508 414 H590 M392 414 H318 M238 320 H262 M638 300 H662 M714 285 H730 M840 380 V420" stroke-width="1.4" stroke-dasharray="6 4"/>
+  </g>
+  <g fill="#e9f2ff" font-size="13" text-anchor="middle" letter-spacing="1.5">
+    <text x="450" y="22" font-size="11" fill="#cfe4ff">RIVER</text>
+    <text x="450" y="117" font-size="17" font-weight="bold">MAIN STAGE</text>
+    <text x="660" y="117" font-size="10">BACKSTAGE</text>
+    <text x="450" y="203">MAIN FIELD - FRONT</text>
+    <text x="450" y="297">MAIN FIELD - BACK</text>
+    <text x="65" y="325" font-size="10" transform="rotate(-90 65 325)">WEST STAGE</text>
+    <text x="168" y="325">WEST FIELD</text>
+    <text x="792" y="262">FOOD</text>
+    <text x="792" y="280">COURT</text>
+    <text x="450" y="418">CENTRAL</text>
+    <text x="450" y="436">PLAZA</text>
+    <text x="214" y="172" font-size="9">FIRST AID</text><text x="214" y="186" font-size="15" font-weight="bold">+</text>
+    <text x="618" y="452" font-size="9">FIRST AID</text><text x="618" y="468" font-size="15" font-weight="bold">+</text>
+    <text x="688" y="289" font-size="9">SECURITY</text>
+    <text x="290" y="459" font-size="9">SECURITY</text>
+    <text x="85" y="121" font-size="10">CONTROL ROOM</text>
+    <text x="450" y="549">GATE A - SOUTH</text>
+    <text x="840" y="479" font-size="10" transform="rotate(-90 840 479)">GATE B - EAST</text>
+  </g>
+  <g fill="#cfe4ff" font-size="10" letter-spacing="1">
+    <text x="30" y="594">RIVERSIDE OPEN AIR - SITE PLAN - SCALE 1:1500 - PLOT 900 m x 600 m</text>
+    <text x="820" y="594">N ↑</text>
+  </g>
+</svg>

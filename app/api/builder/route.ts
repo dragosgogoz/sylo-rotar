@@ -29,7 +29,7 @@ function onThisComputer(request: Request): boolean {
 }
 
 export async function POST(request: Request) {
-  let body: { action?: string; draft?: Draft; which?: string; name?: string; width?: number; height?: number; people?: number; notes?: string; image?: string };
+  let body: { action?: string; draft?: Draft; which?: string; name?: string; width?: number; height?: number; people?: number; notes?: string; image?: string; photos?: string[] };
   try {
     body = await request.json();
   } catch {
@@ -49,9 +49,14 @@ export async function POST(request: Request) {
       imageType = match[1];
       image = Buffer.from(match[2], "base64");
     }
+    if (!image) return Response.json({ error: "Add the site plan first. The AI drafts the map from it." }, { status: 400 });
+    const photos = (Array.isArray(body.photos) ? body.photos : []).slice(0, 2).flatMap((one) => {
+      const got = typeof one === "string" ? /^data:image\/jpeg;base64,(.+)$/.exec(one) : null;
+      return got && got[1].length < 4_000_000 ? [Buffer.from(got[1], "base64")] : [];
+    });
     try {
-      const draft = await draftWithAI({ name: base.name, width: base.width, height: base.height, people: base.people, notes: String(body.notes ?? "").slice(0, 600), image, imageType });
-      return Response.json({ draft, from: "ai", note: image ? "Drafted by the AI from your picture. Check it and move what is wrong." : "Drafted by the AI. Check it and move what is wrong." });
+      const draft = await draftWithAI({ name: base.name, width: base.width, height: base.height, people: base.people, notes: String(body.notes ?? "").slice(0, 600), image, imageType, photos });
+      return Response.json({ draft, from: "ai", note: `Drafted by the AI from your plan${photos.length > 0 ? " and photos" : ""}. Check it and move what is wrong.` });
     } catch (e) {
       return Response.json({ draft: template(), from: "template", note: `${(e as Error).message} This is the standard layout to start from.` });
     }

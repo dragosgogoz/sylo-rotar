@@ -13,14 +13,15 @@ const CLI = process.env.SYLO_CLAUDE_CLI ?? path.join(os.homedir(), ".local", "bi
 const MODEL = process.env.SYLO_DRAFT_MODEL ?? "sonnet";
 const TIMEOUT_MS = 120_000;
 
-export type Ask = { name: string; width: number; height: number; people: number; notes: string; image?: Buffer | null; imageType?: string };
+export type Ask = { name: string; width: number; height: number; people: number; notes: string; image?: Buffer | null; imageType?: string; photos?: Buffer[] };
 
-function question(ask: Ask, file: string | null): string {
+function question(ask: Ask, file: string | null, photos: string[] = []): string {
   return [
     file ? `Read the image file ${file}. It is the plan or an aerial picture of an event site.` : "",
     `Draft the site plan of an event called "${ask.name}", for about ${ask.people} people, on a plot ${ask.width} m wide (x, left to right) and ${ask.height} m tall (y, top to bottom).`,
     ask.notes ? `The organiser says: ${ask.notes}` : "",
-    file ? "Follow the picture: put each box where that thing is in the picture, scaled to the plot." : "",
+    file ? "Follow the plan closely: one box for each thing drawn on it, where it is drawn, scaled to the plot, with the names written on the plan." : "",
+    photos.length > 0 ? `Also read these aerial photos of the same site: ${photos.join(", ")}. Use them only to check where things are; the plan decides.` : "",
     `Answer with JSON only, no other words: {"places":[{"name":"...","type":"...","x":0,"y":0,"width":0,"height":0}]}.`,
     `Allowed types: ${BUILDER_TYPES.join(", ")}. "arena" is a field where the crowd stands in front of a stage. "junction" is a crossing or open plaza. "hub" is the control room.`,
     "Rules: x, y are the top-left corner in metres, multiples of 10, every box inside the plot with 10 m to spare. 10 to 24 places.",
@@ -52,13 +53,19 @@ export function draftWithAI(ask: Ask): Promise<Draft> {
       file = path.join(folder, `plan-${Date.now()}.${ask.imageType === "image/png" ? "png" : "jpg"}`);
       writeFileSync(file, ask.image);
     }
+    const photos = (ask.photos ?? []).slice(0, 2).map((photo, n) => {
+      const name = path.join(folder, `photo-${Date.now()}-${n}.jpg`);
+      writeFileSync(name, photo);
+      return name;
+    });
     const user = os.userInfo().username;
     execFile(
       /* turbopackIgnore: true */ CLI,
-      ["-p", question(ask, file), "--model", MODEL, ...(file ? ["--allowedTools", "Read"] : []), "--output-format", "json"],
+      ["-p", question(ask, file, photos), "--model", MODEL, ...(file ? ["--allowedTools", "Read"] : []), "--output-format", "json"],
       { cwd: folder, timeout: TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env: { HOME: os.homedir(), USER: user, LOGNAME: user, PATH: "/usr/bin:/bin" } as unknown as NodeJS.ProcessEnv },
       (error, stdout) => {
         if (file) rmSync(file, { force: true });
+        for (const photo of photos) rmSync(photo, { force: true });
         let said: unknown = stdout;
         try {
           const outer = JSON.parse(stdout) as { result?: unknown; is_error?: boolean };
