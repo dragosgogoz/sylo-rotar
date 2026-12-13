@@ -78,6 +78,8 @@ export default function Builder() {
     fetch("/api/builder").then((r) => r.json()).then((got: { using: "main" | "custom"; draft: Draft | null }) => {
       setUsing(got.using);
       setLast(got.draft);
+      // /builder?last opens the last built event at once.
+      if (got.draft && new URLSearchParams(window.location.search).has("last")) setDraft(got.draft);
     }).catch(() => {});
   }, []);
 
