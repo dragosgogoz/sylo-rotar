@@ -21,6 +21,7 @@ function fake(options: { arrivesAt?: number; opens?: boolean; changes?: boolean 
     arrived: () => options.arrivesAt !== undefined && now >= options.arrivesAt * 1000,
     withPerson: (id) => said.push(`with ${id}`),
     close: (id) => said.push(`close ${id}`),
+    another: (kind) => said.push(`another ${kind}`),
   };
   return { said, actions, at: (seconds: number) => (now = seconds * 1000) };
 }
@@ -30,7 +31,7 @@ test("the story plays every step once, in order", () => {
   const run = startDemo(0);
   let going = true;
   for (let s = 0; s <= 200; s++) going = tickDemo(run, at(s), actions);
-  assert.deepEqual(said, ["reset", "set", "camera", "call", "send c-001", "pack c-001", "with c-001", "close c-001"]);
+  assert.deepEqual(said, ["reset", "set", "camera", "call", "send c-001", "pack c-001", "with c-001", "close c-001", "another danger", "another lost", "another report"]);
   assert.equal(going, false);
   assert.equal(demoView(run), null);
 });
@@ -41,25 +42,25 @@ test("each step waits for its time", () => {
   tickDemo(run, at(0), actions);
   assert.deepEqual(said, ["reset"]);
   assert.equal(demoView(run)?.step, "calm");
-  tickDemo(run, at(7), actions);
+  tickDemo(run, at(4), actions);
   assert.deepEqual(said, ["reset"]);
-  tickDemo(run, at(61), actions);
+  tickDemo(run, at(28), actions);
   assert.deepEqual(said, ["reset", "set", "camera", "call"]);
   assert.equal(demoView(run)?.label, "A fan taps one button.");
 });
 
 test("a team that arrives early brings the end forward", () => {
-  const { said, actions, at } = fake({ arrivesAt: 100 });
+  const { said, actions, at } = fake({ arrivesAt: 60 });
   const run = startDemo(0);
-  for (let s = 0; s <= 99; s++) tickDemo(run, at(s), actions);
+  for (let s = 0; s <= 59; s++) tickDemo(run, at(s), actions);
   assert.ok(!said.includes("with c-001"));
-  tickDemo(run, at(100), actions);
+  tickDemo(run, at(60), actions);
   assert.equal(said.at(-1), "with c-001");
-  tickDemo(run, at(107), actions);
+  tickDemo(run, at(65), actions);
   assert.equal(said.at(-1), "with c-001");
-  tickDemo(run, at(108), actions);
+  tickDemo(run, at(66), actions);
   assert.equal(said.at(-1), "close c-001");
-  assert.equal(tickDemo(run, at(120), actions), false);
+  assert.equal(tickDemo(run, at(116), actions), false);
 });
 
 test("a way that did not change is not announced; one that did is", () => {
@@ -78,7 +79,7 @@ test("without a call the rest of the story does nothing to the app", () => {
   const { said, actions, at } = fake({ opens: false });
   const run = startDemo(0);
   for (let s = 0; s <= 200; s++) tickDemo(run, at(s), actions);
-  assert.deepEqual(said, ["reset", "set", "camera", "call"]);
+  assert.deepEqual(said, ["reset", "set", "camera", "call", "another danger", "another lost", "another report"]);
 });
 
 test("the steps are in the order of their times", () => {

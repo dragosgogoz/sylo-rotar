@@ -224,6 +224,11 @@ type Walk = { searched: number; moved: number; kept: Kept; /** The line the team
  * for a team to arrive. At 1 the pin keeps the route's own time.
  */
 const WALK_SPEED_UP = 4;
+/** While the demo story plays, the teams walk faster still, so the story stays short. */
+const DEMO_WALK_SPEED_UP = 10;
+function walkSpeedUp(): number {
+  return (globalThis as { __syloDemo?: unknown }).__syloDemo ? DEMO_WALK_SPEED_UP : WALK_SPEED_UP;
+}
 /** After a long pause the teams do not try to catch up on all of it. */
 const MOST_WALK_MS = 20_000;
 
@@ -270,7 +275,7 @@ export function moveTeams() {
     }
     const passed = Math.min(now - walk.moved, MOST_WALK_MS);
     if (passed > 0) {
-      const minutes = (passed / 60_000) * WALK_SPEED_UP;
+      const minutes = (passed / 60_000) * walkSpeedUp();
       const step = walkLine(ground, speeds(ground, levels, density), walk.line, minutes);
       team.x = Math.round(step.at.x * 10) / 10;
       team.y = Math.round(step.at.y * 10) / 10;
