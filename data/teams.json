@@ -23,8 +23,8 @@
   { "id": "security-10", "name": "Security 10", "kind": "security", "place": "security-main-east" },
   { "id": "steward-1", "name": "Steward 1", "kind": "steward", "place": "entrance-north-west" },
   { "id": "steward-2", "name": "Steward 2", "kind": "steward", "place": "entrance-south-east" },
-  { "id": "steward-3", "name": "Steward 3", "kind": "steward", "place": "entrance-north-west" },
-  { "id": "steward-4", "name": "Steward 4", "kind": "steward", "place": "entrance-south-east" },
-  { "id": "steward-5", "name": "Steward 5", "kind": "steward", "place": "entrance-north-west" },
-  { "id": "steward-6", "name": "Steward 6", "kind": "steward", "place": "entrance-south-east" }
+  { "id": "steward-3", "name": "Steward 3", "kind": "steward", "place": "central-roundabout" },
+  { "id": "steward-4", "name": "Steward 4", "kind": "steward", "place": "nibiru-forecourt" },
+  { "id": "steward-5", "name": "Steward 5", "kind": "steward", "place": "main-lane-west" },
+  { "id": "steward-6", "name": "Steward 6", "kind": "steward", "place": "plaza-i" }
 ]
