@@ -2,7 +2,7 @@
 
 import { Refusal } from "./cases.ts";
 
-export function fail(status: 400 | 404 | 409, words: string): Response {
+export function fail(status: 400 | 403 | 404 | 409, words: string): Response {
   return Response.json({ error: words }, { status });
 }
 
