@@ -47,6 +47,10 @@ export const COLOUR_HEX: { [C in Colour]: string } = {
   blue: "#2f6bff",
   magenta: "#e0189f",
   orange: "#ff7a00",
+  cyan: "#12c8e0",
+  yellow: "#ffd60a",
+  violet: "#8b5cf6",
+  white: "#f4f6fb",
 };
 
 export const URGENCY: { [U in 1 | 2 | 3]: string } = { 1: "Critical", 2: "Urgent", 3: "Low" };

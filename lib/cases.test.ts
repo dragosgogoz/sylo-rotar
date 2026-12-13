@@ -128,11 +128,10 @@ test("ids count up and colours go round, skipping those in use", () => {
   const made = ["a", "b", "c", "d"].map((d) => openCase(book, site, { kind: "tight", device: d }, tools));
   assert.deepEqual(made.map((c) => c.id), ["c-001", "c-002", "c-003", "c-004"]);
   assert.deepEqual(made.map((c) => c.colour), ["green", "blue", "magenta", "orange"]);
-  // Blue is freed; green, magenta and orange are still held, so the next case is blue.
+  // The round carries on through all eight before a colour comes back, held or not.
   stepCase(book, "c-002", { status: "closed" }, tools);
-  assert.equal(openCase(book, site, { kind: "tight", device: "e" }, tools).colour, "blue");
-  // All four held: the round carries on and a colour repeats.
-  assert.equal(openCase(book, site, { kind: "tight", device: "f" }, tools).colour, "magenta");
+  assert.equal(openCase(book, site, { kind: "tight", device: "e" }, tools).colour, "cyan");
+  assert.equal(openCase(book, site, { kind: "tight", device: "f" }, tools).colour, "yellow");
 });
 
 test("the suggested team is the free team of the right kind that arrives soonest", () => {
@@ -362,7 +361,7 @@ test("a caller's short line is kept on the case, cut to 200 characters", () => {
 test("the match code is the colour's letter and the case number", () => {
   const { book, tools } = setup();
   const codes = ["d-1", "d-2", "d-3", "d-4", "d-5"].map((device) => openCase(book, site, { kind: "hurt", device }, tools).code);
-  assert.deepEqual(codes, ["G-1", "B-2", "M-3", "O-4", "G-5"]);
+  assert.deepEqual(codes, ["G-1", "B-2", "M-3", "O-4", "C-5"]);
 });
 
 test("each case has its own beacon key, and the store's token is used when given", () => {

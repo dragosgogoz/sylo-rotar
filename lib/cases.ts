@@ -54,14 +54,15 @@ export type Tools = {
   token?: () => string;
 };
 
-const COLOURS: Colour[] = ["green", "blue", "magenta", "orange"];
+// Eight, so two open calls rarely share one: a shared colour would light two ways of poles alike.
+const COLOURS: Colour[] = ["green", "blue", "magenta", "orange", "cyan", "yellow", "violet", "white"];
 const TEAM_KINDS: TeamKind[] = ["medic", "security", "steward"];
 const KEEP_CLOSED_MINUTES = 10;
 /** A wristband with this many false alarms has its next calls flagged for the hub. */
 export const FALSE_ALARM_LIMIT = 2;
 const NOTE_LENGTH = 200;
 const WRISTBAND_FORM = /^[A-Z0-9]+(-[A-Z0-9]+)*$/;
-const COLOUR_LETTER: { [C in Colour]: string } = { green: "G", blue: "B", magenta: "M", orange: "O" };
+const COLOUR_LETTER: { [C in Colour]: string } = { green: "G", blue: "B", magenta: "M", orange: "O", cyan: "C", yellow: "Y", violet: "V", white: "W" };
 /** A friend's phone counts as signalling for this long after it last asked. */
 const SIGNAL_MS = 10_000;
 

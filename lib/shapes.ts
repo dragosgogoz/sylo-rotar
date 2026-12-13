@@ -71,7 +71,7 @@ export type CrowdState = {
 
 export type CaseKind = "collapsed" | "hurt" | "unsafe" | "danger" | "tight" | "lost" | "report" | "other";
 export type TeamKind = "medic" | "security" | "steward";
-export type Colour = "green" | "blue" | "magenta" | "orange";
+export type Colour = "green" | "blue" | "magenta" | "orange" | "cyan" | "yellow" | "violet" | "white";
 export type CaseStatus = "open" | "assigned" | "with_person" | "closed";
 export type Level = 1 | 2 | 3 | 4 | 5;
 
@@ -236,7 +236,8 @@ export const KIND_RULES: {
   danger: { team_kind: "security", urgency: 1, blink: false },
   tight: { team_kind: null, urgency: 3, blink: false },
   lost: { team_kind: "steward", urgency: 3, blink: true },
-  // Something seen (theft, dealing, a weapon): quietly to security, nothing on the caller's screen gives them away.
-  report: { team_kind: "security", urgency: 3, blink: false },
+  // Something seen (theft, dealing, a weapon): quietly to the control room, which decides whether a team goes.
+  // Nothing on the caller's screen gives them away.
+  report: { team_kind: null, urgency: 3, blink: false },
   other: { team_kind: null, urgency: 3, blink: false },
 };

@@ -22,7 +22,7 @@ const MUTED = "text-[#9aa5ba]";
 /** Closer than this, the team stops reading steps and looks for the screen. */
 const ARRIVE_M = 30;
 /** Text that reads on each case colour in sunlight. */
-const INK: { [C in Colour]: string } = { green: "#04140a", orange: "#1a0c00", blue: "#ffffff", magenta: "#ffffff" };
+const INK: { [C in Colour]: string } = { green: "#04140a", orange: "#1a0c00", blue: "#ffffff", magenta: "#ffffff", cyan: "#031418", yellow: "#1a1500", violet: "#ffffff", white: "#0b0e14" };
 
 function lengthOf(points: Point[]): number {
   let m = 0;

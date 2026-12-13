@@ -40,7 +40,7 @@ const WAITING_LINES: { [K in CaseKind]?: string[] } = {
   lost: ["Stay where you are if it is safe. It is easier to find someone who is not moving."],
   unsafe: ["Stay near other people and in the light if you can."],
   danger: ["Move away from it now, and take the people near you along.", "Do not go back for your things."],
-  report: ["Do not step in yourself. Security has your report and where you are."],
+  report: ["Do not step in yourself. The control room has your report and where you are."],
 };
 
 /** One more tap that tells the team what to expect. */
@@ -53,7 +53,7 @@ const QUESTIONS: { [K in "lost" | "danger" | "report"]: { title: string; why: st
   },
   report: {
     title: "What did you see?",
-    why: "It goes quietly to security. Nothing on your screen shows that you reported it.",
+    why: "It goes quietly to the control room. Nothing on your screen shows that you reported it.",
     options: ["A fight", "Theft or pickpocketing", "Someone selling drugs", "A weapon", "Something else"],
   },
 };
