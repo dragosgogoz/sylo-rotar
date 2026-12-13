@@ -50,15 +50,22 @@
       </div>
     </div>
 
-    <div class="card" style="flex: 1">
-      <div class="h">How we measured</div>
-      <p class="s">The site is cut into 10 m squares. A way is a chain of squares, and its time is the sum of each step's length divided by the walking speed on that step:</p>
-      <div class="f">time = &Sigma; ( step length / speed(crowd level) )</div>
-      <p class="s"><b>Speed by crowd level</b> (metres a minute): level 1: 80 &nbsp;·&nbsp; 2: 60 &nbsp;·&nbsp; 3: 35 &nbsp;·&nbsp; 4: 15 &nbsp;·&nbsp; 5: 6. At level 5 a team moves 13 times slower than on open ground.</p>
-      <p class="s"><b>Without Sylo:</b> the medic team nearest in metres walks the shortest way, straight through whatever crowd is on it.</p>
-      <p class="s"><b>With Sylo:</b> the app searches for the lowest time, not the lowest distance, and sends the team that gets there first.</p>
-      <p class="s"><b>What the numbers say.</b> Sylo's way is longer (148 m against 89 m) but faster. In 77% of the calls it was a different way than the shortest one. In no call was it slower. The largest saving on one call was 29.4 minutes.</p>
-      <p class="s" style="margin-top:16px; border-top:1px solid rgba(255,255,255,.1); padding-top:14px"><b>Honest limits.</b> This is a simulation on the app's simulated crowd (rules, not real festival data). The speeds are our starting values, not measured ones. Real numbers need a pilot at one event. Anyone can repeat it: <span style="font-family:Menlo,monospace; font-size:18px; color:#eef1f6">node scripts/route-analysis.ts</span> (fixed random seed).</p>
+    <div style="flex: 1; display:flex; flex-direction:column; gap:22px">
+      <div class="card">
+        <div class="h">Why minutes matter</div>
+        <p class="s" style="margin-top:10px"><b style="color:#5ee08f">Cardiac arrest.</b> The chance of survival falls by about 7 to 10% for every minute without CPR and a defibrillator.</p>
+        <p class="s"><b style="color:#5ee08f">No oxygen.</b> Lasting brain damage can begin after 4 to 6 minutes.</p>
+        <p class="s"><b style="color:#5ee08f">Severe bleeding.</b> A person can bleed to death in about 5 minutes.</p>
+        <p class="s" style="margin-top:14px; color:#f1f3f8; font-size:1.15em"><b>Five minutes sooner can decide whether the team arrives in time.</b></p>
+        <p class="s" style="opacity:.6; font-size:.8em">Sources: American Heart Association; Stop the Bleed (American College of Surgeons).</p>
+      </div>
+      <div class="card">
+        <div class="h">How we measured</div>
+        <div class="f">time = &Sigma; ( step length / speed(crowd level) )</div>
+        <p class="s"><b>Without Sylo:</b> the nearest team, on the shortest way.</p>
+        <p class="s"><b>With Sylo:</b> the fastest team, on the fastest way.</p>
+        <p class="s">Sylo's way is longer (148 m against 89 m) but faster, and in no call was it slower.</p>
+      </div>
     </div>
   </div>
   <div class="foot"><span>Sylo · Help finds you</span><span>HackStage 2026</span></div>

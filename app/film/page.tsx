@@ -18,6 +18,12 @@ const CARDS = [
   { at: 8, big: "Sylo", small: "The help line for a festival crowd. One tap to ask. The fastest way for the team." },
 ];
 const INTRO_S = 12.5;
+// After the story: two pictures of the idea on the ground (generated concept images, marked so).
+const CONCEPT = [
+  { s: 7, img: "/film/trail.jpg", kicker: "The hardware idea", big: "A line of light from the team to the person.", small: "Sylo poles light up along the chosen route, in the colour of the call." },
+  { s: 6, img: "/film/found.jpg", kicker: "The result", big: "Found by colour. Helped sooner.", small: "The team does not search. It walks the fastest way and looks for one colour and one code." },
+];
+const CONCEPT_S = CONCEPT.reduce((sum, c) => sum + c.s, 0);
 const CAMERA_S = 8;
 const BUILDER_S = 9;
 const PHONE = { w: 390, h: 800, scale: 0.43 };
@@ -27,6 +33,7 @@ export default function Film() {
   const [clock, setClock] = useState(0);
   const [endedAt, setEndedAt] = useState<number | null>(null);
   const sawDemo = useRef(false);
+  const wrapSeen = useRef<number | null>(null);
   const asked = useRef(false);
   const { data: state } = usePoll<State>(started === null ? null : "/api/state");
 
@@ -53,14 +60,21 @@ export default function Film() {
     if (!state) return;
     if (state.demo) sawDemo.current = true;
     else if (sawDemo.current) setEndedAt((was) => was ?? Date.now());
+    // The story's last caption stays for a few seconds, then the film moves on to its closing cards.
+    if (state.demo?.step === "wrap") {
+      if (wrapSeen.current === null) wrapSeen.current = Date.now();
+      else if (Date.now() - wrapSeen.current > 7000) setEndedAt((was) => was ?? Date.now());
+    }
   }, [state]);
 
   const intro = started !== null && clock < INTRO_S;
   // After the story: first the event builder (a still of the real page), then the closing card.
   const sinceEnd = endedAt === null || started === null ? null : clock - (endedAt - started) / 1000;
-  const cameraCard = sinceEnd !== null && sinceEnd < CAMERA_S;
-  const builderCard = sinceEnd !== null && sinceEnd >= CAMERA_S && sinceEnd < CAMERA_S + BUILDER_S;
-  const ended = sinceEnd !== null && sinceEnd >= CAMERA_S + BUILDER_S;
+  const conceptAt = sinceEnd === null ? -1 : sinceEnd < CONCEPT[0].s ? 0 : sinceEnd < CONCEPT_S ? 1 : -1;
+  const afterConcept = sinceEnd === null ? null : sinceEnd - CONCEPT_S;
+  const cameraCard = afterConcept !== null && afterConcept >= 0 && afterConcept < CAMERA_S;
+  const builderCard = afterConcept !== null && afterConcept >= CAMERA_S && afterConcept < CAMERA_S + BUILDER_S;
+  const ended = afterConcept !== null && afterConcept >= CAMERA_S + BUILDER_S;
   const card = [...CARDS].reverse().find((c) => clock >= c.at) ?? CARDS[0];
 
   // The phones follow the newest call that has a team; the fan's phone shows that call's beacon.
@@ -86,16 +100,38 @@ export default function Film() {
         className="absolute inset-0 grid place-items-center bg-[#05070b] text-center transition-opacity duration-1000"
         style={{ opacity: intro || started === null ? 1 : 0, pointerEvents: intro || started === null ? "auto" : "none" }}
       >
+        {started !== null ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={card.big === "Sylo" ? "/film/pole.jpg" : "/film/before.jpg"} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#05070b] via-[#05070b]/40 to-[#05070b]/70" />
+            <div className="absolute right-8 top-8 rounded-full border border-white/30 bg-black/50 px-4 py-1.5 text-xs uppercase tracking-[0.2em] text-white/80">Concept image</div>
+          </>
+        ) : null}
         {started === null ? (
           <button onClick={() => setStarted(Date.now())} className="rounded-full border border-white/20 px-8 py-4 text-xl">Play the film</button>
         ) : (
-          <div key={card.big} className="sylo-pop-in px-10">
+          <div key={card.big} className="sylo-pop-in relative px-10">
             {card.big === "Sylo" ? <div className="mb-6 flex justify-center"><Logo className="size-24 rounded-3xl" /></div> : null}
             <div className="text-6xl font-semibold tracking-tight">{card.big}</div>
             {card.small ? <div className="mx-auto mt-6 max-w-3xl text-2xl text-[#aab3c5]">{card.small}</div> : null}
           </div>
         )}
       </div>
+
+      {CONCEPT.map((c, i) => (
+        <div key={c.img} className="absolute inset-0 bg-[#05070b] transition-opacity duration-1000" style={{ opacity: conceptAt === i ? 1 : 0, pointerEvents: "none" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={c.img} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#05070b] via-[#05070b]/30 to-transparent" />
+          <div className="absolute right-8 top-8 rounded-full border border-white/30 bg-black/50 px-4 py-1.5 text-xs uppercase tracking-[0.2em] text-white/80">Concept image</div>
+          <div className="absolute inset-x-16 bottom-14 text-left">
+            <div className="text-sm uppercase tracking-[0.3em] text-[#22c55e]">{c.kicker}</div>
+            <div className="mt-3 text-6xl font-semibold tracking-tight">{c.big}</div>
+            <div className="mt-3 max-w-4xl text-2xl text-[#cfd6e4]">{c.small}</div>
+          </div>
+        </div>
+      ))}
 
       <div
         className="absolute inset-0 flex flex-col items-center justify-center gap-7 bg-[#05070b] px-16 text-center transition-opacity duration-1000"
@@ -132,11 +168,15 @@ export default function Film() {
         className="absolute inset-0 grid place-items-center bg-[#05070b] text-center transition-opacity duration-1000"
         style={{ opacity: ended ? 1 : 0, pointerEvents: "none" }}
       >
-        <div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/film/beacon.jpg" alt="" className="absolute inset-0 h-full w-full object-cover opacity-45" />
+        <div className="absolute inset-0 bg-[#05070b]/55" />
+        <div className="absolute right-8 top-8 rounded-full border border-white/30 bg-black/50 px-4 py-1.5 text-xs uppercase tracking-[0.2em] text-white/80">Concept image</div>
+        <div className="relative">
           <div className="mb-6 flex justify-center"><Logo className="size-24 rounded-3xl" /></div>
           <div className="text-6xl font-semibold tracking-tight">Sylo</div>
           <div className="mt-5 text-3xl text-[#aab3c5]">Help finds you.</div>
-          <div className="mt-10 text-lg text-[#7b869c]">Every screen in this film is the real app, running live on a simulated crowd.</div>
+          <div className="mt-10 text-lg text-[#7b869c]">Every app screen in this film is the real app, running live on a simulated crowd.</div>
         </div>
       </div>
     </div>
