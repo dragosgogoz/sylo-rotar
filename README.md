@@ -6,6 +6,32 @@ Sylo is a help line for a festival crowd. A person in trouble scans the code on 
 
 - Presentation: [English](presentation/Sylo-presentation-EN.pdf) · [Romanian](presentation/Sylo-presentation-RO.pdf)
 
+## Try the live demo
+
+Live address: https://improve-tahoe-defines-pizza.trycloudflare.com/hub (it runs on our laptop, so it is up only during the event).
+
+**A. Watch it play by itself (1 minute of your time, no phone needed)**
+
+1. Open [`/hub`](https://improve-tahoe-defines-pizza.trycloudflare.com/hub) on a computer. This is the control room.
+2. In the toolbar at the bottom of the map, open the simulation tool and press **Run demo**.
+3. Watch the caption under the map: a call comes in, a team is sent, the route changes when the crowd changes, the team arrives. It plays four calls in about two and a half minutes.
+
+**B. Be the fan and the team yourself (two phones, or one phone and one browser tab)**
+
+1. Keep `/hub` open on the computer.
+2. **Fan:** on a phone, open [the fan page](https://improve-tahoe-defines-pizza.trycloudflare.com/?w=BP-DEMO-41), or scan the first code in the QR-code tool of the control room's toolbar. It stands for the code printed on a wristband.
+3. **Team:** on a second phone or in another tab, open [`/team`](https://improve-tahoe-defines-pizza.trycloudflare.com/team) and pick a team (a medic team for a medical call).
+4. On the fan phone, tap **Someone collapsed or can't breathe**. The phone turns one colour and shows a match code.
+5. In the control room the call appears on the map and in the list. Open it and press **Send** with the suggested team.
+6. The team phone now shows the call, the route and the same colour and code to look for.
+
+Good to know:
+
+- You do not choose the place of the call. In this demo the app places the caller at an invented spot on the site.
+- Everyone who opens the link shares one app, so you may see calls made by another visitor.
+- The crowd is simulated and all names and codes are invented.
+- No time? The same story is in the [demo video](https://youtu.be/VbyOQNQRUg0), and `/film` shows the control room with both phones side by side.
+
 ## What to open
 
 | Page | What it is |
@@ -18,7 +44,7 @@ Sylo is a help line for a festival crowd. A person in trouble scans the code on 
 
 ## What works today
 
-- Fan page, team page and control room, tested on real phones.
+- Fan page, team page and control room.
 - Routes that go around the crowd and change while the team walks.
 - A simulated crowd of up to 150,000 people.
 - AI reading of camera frames, and AI-drafted event maps with an editor.
