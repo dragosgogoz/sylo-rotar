@@ -21,7 +21,10 @@ function fake(options: { arrivesAt?: number; opens?: boolean; changes?: boolean 
     arrived: () => options.arrivesAt !== undefined && now >= options.arrivesAt * 1000,
     withPerson: (id) => said.push(`with ${id}`),
     close: (id) => said.push(`close ${id}`),
-    another: (kind) => said.push(`another ${kind}`),
+    another: (kind) => {
+      said.push(`another ${kind}`);
+      return `c-${kind}`;
+    },
   };
   return { said, actions, at: (seconds: number) => (now = seconds * 1000) };
 }
@@ -31,7 +34,7 @@ test("the story plays every step once, in order", () => {
   const run = startDemo(0);
   let going = true;
   for (let s = 0; s <= 200; s++) going = tickDemo(run, at(s), actions);
-  assert.deepEqual(said, ["reset", "set", "camera", "call", "send c-001", "pack c-001", "with c-001", "close c-001", "another danger", "another lost", "another report"]);
+  assert.deepEqual(said, ["reset", "set", "camera", "call", "send c-001", "pack c-001", "with c-001", "close c-001", "another danger", "pack c-danger", "another lost", "pack c-lost", "another report", "with c-danger", "close c-danger", "with c-lost", "close c-lost"]);
   assert.equal(going, false);
   assert.equal(demoView(run), null);
 });
@@ -60,7 +63,7 @@ test("a team that arrives early brings the end forward", () => {
   assert.equal(said.at(-1), "with c-001");
   tickDemo(run, at(66), actions);
   assert.equal(said.at(-1), "close c-001");
-  assert.equal(tickDemo(run, at(116), actions), false);
+  assert.equal(tickDemo(run, at(145), actions), false);
 });
 
 test("a way that did not change is not announced; one that did is", () => {
@@ -79,7 +82,7 @@ test("without a call the rest of the story does nothing to the app", () => {
   const { said, actions, at } = fake({ opens: false });
   const run = startDemo(0);
   for (let s = 0; s <= 200; s++) tickDemo(run, at(s), actions);
-  assert.deepEqual(said, ["reset", "set", "camera", "call", "another danger", "another lost", "another report"]);
+  assert.deepEqual(said, ["reset", "set", "camera", "call", "another danger", "pack c-danger", "another lost", "pack c-lost", "another report", "with c-danger", "close c-danger", "with c-lost", "close c-lost"]);
 });
 
 test("the steps are in the order of their times", () => {

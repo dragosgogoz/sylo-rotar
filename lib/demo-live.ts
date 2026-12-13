@@ -8,7 +8,7 @@ import { crowdLevels, setStarts, surge } from "./crowd.ts";
 import { type DemoActions, type DemoRun, demoView, startDemo, tickDemo } from "./demo-run.ts";
 import type { DemoView, Level } from "./shapes.ts";
 import { loadSite, placeAt } from "./site.ts";
-import { book, crowd, reset, routeOf, save, tools, watch } from "./store.ts";
+import { blockPlace, book, crowd, reset, routeOf, save, tools, watch } from "./store.ts";
 
 const shelf = globalThis as { __syloDemo?: DemoRun | null };
 
@@ -25,7 +25,7 @@ const SETS_TO_HEADLINE = 3;
 const WRISTBAND = "BP-DEMO-26";
 const ARRIVED_M = 12;
 /** Where the later calls of the story come from, away from the first one. */
-const ELSEWHERE = { danger: "food-central-west", lost: "nibiru-forecourt", report: "market-central" } as const;
+const ELSEWHERE = { danger: "market-east", lost: "food-court-north-east", report: "market-central" } as const;
 const ELSEWHERE_BAND = { danger: "BP-DEMO-58", lost: "BP-DEMO-73", report: "BP-DEMO-90" } as const;
 
 function quietly(work: () => void) {
@@ -90,14 +90,33 @@ const actions: DemoActions = {
     const site = loadSite();
     const points = routeOf(team, c).points;
     // A public place the team has still to cross, well ahead of it so the crowd has time to gather; never the person's own zone.
-    const order = [0.7, 0.6, 0.8, 0.5, 0.4].map((share) => points[Math.floor((points.length - 1) * share)]);
+    // Spots at fixed shares of the way's length (its points are few and far apart after straightening).
+    let total = 0;
+    for (let k = 1; k < points.length; k++) total += Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y);
+    const spotAt = (share: number) => {
+      let left = total * share;
+      for (let k = 1; k < points.length; k++) {
+        const len = Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y);
+        if (left <= len && len > 0) return { x: points[k - 1].x + ((points[k].x - points[k - 1].x) * left) / len, y: points[k - 1].y + ((points[k].y - points[k - 1].y) * left) / len };
+        left -= len;
+      }
+      return points[points.length - 1];
+    };
+    // A public place the team has still to cross, ahead of it; never the person's own zone.
+    const order = total > 0 ? [0.45, 0.55, 0.35, 0.65, 0.25, 0.75].map(spotAt) : [];
+    // Two places, so the old way becomes clearly slower than a way round.
+    let packed = 0;
+    const done = new Set<string>();
     for (const p of order) {
       const place = p ? placeAt(site, p) : null;
-      if (!place || place.id === c.place) continue;
+      if (!place || place.id === c.place || done.has(place.id)) continue;
       if (!["arena", "junction", "food", "service"].includes(place.type)) continue;
+      done.add(place.id);
       try {
         surge(crowd(), place.id, Math.random);
-        return;
+        blockPlace(place.id);
+        packed += 1;
+        if (packed >= 1) return;
       } catch {
         continue;
       }
@@ -137,8 +156,8 @@ const actions: DemoActions = {
   another: (kind) => {
     const site = loadSite();
     const zone = site.places.find((p) => p.id === ELSEWHERE[kind]) ?? site.places.find((p) => p.type === "food" || p.type === "junction");
-    if (!zone) return;
-    quietly(() => {
+    if (!zone) return null;
+    try {
       const c = openCase(
         book(),
         site,
@@ -146,9 +165,12 @@ const actions: DemoActions = {
         tools(),
       );
       const team = c.suggested_team ?? (c.team_kind ? book().teams.find((t) => t.kind === c.team_kind && t.status === "free")?.id : undefined);
-      if (team) assignCase(book(), c.id, { team }, tools());
+      if (team) quietly(() => assignCase(book(), c.id, { team }, tools()));
       save();
-    });
+      return c.id;
+    } catch {
+      return null;
+    }
   },
 };
 

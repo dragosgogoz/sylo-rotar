@@ -23,6 +23,7 @@ const shelf = globalThis as {
   __syloFields?: Map<number, { at: number; field: Field }>;
   __syloRoutes?: Map<string, Walk>;
   __syloWatch?: Watch;
+  __syloBlocked?: { [placeId: string]: number };
 };
 
 /** The crowd takes one step a second. After a long pause it does not try to catch up on all of it. */
@@ -77,7 +78,25 @@ export function watch(): Watch {
  * level (the map, the warnings, the routes) asks here.
  */
 export function levelsNow(): { [placeId: string]: Level } {
-  return withCameras(crowdLevels(crowd()), watch(), Date.now());
+  const out = withCameras(crowdLevels(crowd()), watch(), Date.now());
+  for (const id of blockedNow()) out[id] = 5;
+  return out;
+}
+
+const BLOCK_MS = 60_000;
+
+/**
+ * The demo story's sudden crowd: the place counts as packed at once, for a
+ * minute, while the simulated people it called in are still pressing in.
+ */
+export function blockPlace(placeId: string) {
+  (shelf.__syloBlocked ??= {})[placeId] = Date.now() + BLOCK_MS;
+}
+
+function blockedNow(): string[] {
+  const all = (shelf.__syloBlocked ??= {});
+  const now = Date.now();
+  return Object.keys(all).filter((id) => all[id] > now);
 }
 
 /** A density in the middle of each level's band, for squares a camera speaks for. */
@@ -101,6 +120,10 @@ export function densityNow(): Float32Array {
       if (p < 0) continue;
       for (const square of c.squares[p]) out[square] = LEVEL_DENSITY[reading.level];
     }
+  }
+  for (const id of blockedNow()) {
+    const p = c.site.places.findIndex((place) => place.id === id);
+    if (p >= 0) for (const square of c.squares[p]) out[square] = Math.max(out[square], LEVEL_DENSITY[5]);
   }
   return out;
 }
@@ -179,6 +202,7 @@ export function reset() {
   shelf.__syloCrowd = freshCrowd();
   shelf.__syloCrowdAt = Date.now();
   shelf.__syloWarned = {};
+  shelf.__syloBlocked = {};
   shelf.__syloFields = new Map();
   shelf.__syloRoutes = new Map();
   shelf.__syloWatch = newWatch();
