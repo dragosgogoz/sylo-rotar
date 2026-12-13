@@ -63,7 +63,7 @@ T=[
 ("A new event's map in minutes, drafted by AI.",'Harta unui eveniment nou în câteva minute, schițată de AI.'),
 ('<b>Upload the site plan</b> the organiser already has','<b>Încarci planul locului</b>, pe care organizatorul îl are deja'),
 ('<b>AI reads it</b> and drafts stages, fields, gates and posts','<b>AI îl citește</b> și schițează scenele, câmpurile, porțile și posturile'),
-('<b>The organiser corrects it</b> by dragging boxes','<b>Organizatorul corectează</b> trăgând de casete'),
+('<b>The organiser corrects it</b>: drags boxes, draws emergency lanes and exits, marks no-go areas','<b>Organizatorul corectează</b>: trage de casete, desenează culoare de urgență și ieșiri, marchează zonele interzise'),
 ('<b>Sylo adds the rest</b>: paths, pole positions, teams','<b>Sylo adaugă restul</b>: căi, poziții de stâlpi, echipe'),
 ('<b>The whole app runs on it</b>, with the expected number of people','<b>Toată aplicația rulează pe ea</b>, cu numărul de oameni așteptat'),
 ('Works for festivals, stadiums, city events. Next: pin the plan on a real map so GPS positions land on it.','Merge pentru festivaluri, stadioane, evenimente în oraș. Urmează: planul fixat pe o hartă reală, ca pozițiile GPS să cadă pe el.'),
