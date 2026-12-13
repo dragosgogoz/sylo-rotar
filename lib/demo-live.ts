@@ -24,6 +24,9 @@ const SETS_TO_HEADLINE = 3;
 /** Invented, like every wristband code in this demo. */
 const WRISTBAND = "BP-DEMO-26";
 const ARRIVED_M = 12;
+/** Where the later calls of the story come from, away from the first one. */
+const ELSEWHERE = { danger: "food-central-west", lost: "nibiru-forecourt", report: "market-central" } as const;
+const ELSEWHERE_BAND = { danger: "BP-DEMO-58", lost: "BP-DEMO-73", report: "BP-DEMO-90" } as const;
 
 function quietly(work: () => void) {
   try {
@@ -128,6 +131,22 @@ const actions: DemoActions = {
     if (!c || c.status === "closed" || c.status === "open") return;
     quietly(() => {
       stepCase(book(), id, { status: "closed", note: "Demo: handed to the medical post." }, tools());
+      save();
+    });
+  },
+  another: (kind) => {
+    const site = loadSite();
+    const zone = site.places.find((p) => p.id === ELSEWHERE[kind]) ?? site.places.find((p) => p.type === "food" || p.type === "junction");
+    if (!zone) return;
+    quietly(() => {
+      const c = openCase(
+        book(),
+        site,
+        { kind, device: `demo-${kind}-${Date.now().toString(36)}`, wristband: ELSEWHERE_BAND[kind], x: zone.x + zone.width * 0.5, y: zone.y + zone.height * 0.5 },
+        tools(),
+      );
+      const team = c.suggested_team ?? (c.team_kind ? book().teams.find((t) => t.kind === c.team_kind && t.status === "free")?.id : undefined);
+      if (team) assignCase(book(), c.id, { team }, tools());
       save();
     });
   },

@@ -2,7 +2,7 @@
 // presenter can talk instead of clicking. Plain code and a clock; what each
 // step does to the app is handed in, so the order can be tested without it.
 
-export type DemoStepId = "calm" | "set" | "camera" | "call" | "send" | "change" | "arrive" | "found" | "end";
+export type DemoStepId = "calm" | "set" | "camera" | "call" | "send" | "change" | "arrive" | "found" | "fire" | "lost" | "report" | "wrap" | "end";
 
 export type DemoStep = {
   id: DemoStepId;
@@ -18,14 +18,18 @@ export type DemoStep = {
  */
 export const DEMO_STEPS: DemoStep[] = [
   { id: "calm", at: 0, label: "A calm evening. 60,000 people on site." },
-  { id: "set", at: 8, label: "The headline set starts. The front fills." },
-  { id: "camera", at: 48, label: "Camera 1 confirms: shoulder to shoulder." },
-  { id: "call", at: 60, label: "A fan taps one button." },
-  { id: "send", at: 70, label: "The nearest free medic gets the fastest way, not the shortest." },
-  { id: "change", at: 76, label: "The crowd moved. Sylo changes the way." },
-  { id: "arrive", at: 150, label: "The medic is with the person." },
-  { id: "found", at: 158, label: "Found by colour and match code." },
-  { id: "end", at: 170, label: "" },
+  { id: "set", at: 5, label: "The headline set starts. The front fills." },
+  { id: "camera", at: 20, label: "Camera 1 confirms: shoulder to shoulder." },
+  { id: "call", at: 27, label: "A fan taps one button." },
+  { id: "send", at: 33, label: "The nearest free medic gets the fastest way, not the shortest." },
+  { id: "change", at: 38, label: "The crowd moved. Sylo changes the way." },
+  { id: "arrive", at: 95, label: "The medic is with the person." },
+  { id: "found", at: 101, label: "Found by colour and match code." },
+  { id: "fire", at: 108, label: "Fire near the food court. Security goes, not a medic." },
+  { id: "lost", at: 116, label: "A lost friend by the second stage. A steward goes; the medics stay free." },
+  { id: "report", at: 124, label: "A report. No team is sent: the control room decides." },
+  { id: "wrap", at: 132, label: "Every call has its own colour, its own team, its own way." },
+  { id: "end", at: 150, label: "" },
 ];
 
 /** What the script may do to the app. Each returns quickly and never throws for a step that cannot happen. */
@@ -45,6 +49,8 @@ export type DemoActions = {
   arrived(caseId: string): boolean;
   withPerson(caseId: string): void;
   close(caseId: string): void;
+  /** Opens one more call of this kind somewhere else on the site and sends its team, if that kind gets one. */
+  another(kind: "danger" | "lost" | "report"): void;
 };
 
 export type DemoRun = {
@@ -80,6 +86,9 @@ function play(run: DemoRun, step: DemoStep, now: number, actions: DemoActions) {
   if (step.id === "set") actions.setStarts();
   if (step.id === "camera") actions.cameraReads();
   if (step.id === "call") run.case = actions.openCall();
+  if (step.id === "fire") actions.another("danger");
+  if (step.id === "lost") actions.another("lost");
+  if (step.id === "report") actions.another("report");
   if (!run.case) return;
   if (step.id === "send") actions.send(run.case);
   if (step.id === "change") actions.packTheWay(run.case);
