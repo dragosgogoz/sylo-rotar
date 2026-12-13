@@ -1,0 +1,123 @@
+"use client";
+
+// The film of Sylo, made of the real app. The control room, the fan's phone
+// and the team's phone are the live pages in frames; this page only adds the
+// opening and closing cards and starts the "Run demo" story.
+//
+//   /film        waits for a click
+//   /film?auto   starts by itself (for the recorder)
+
+import { useEffect, useRef, useState } from "react";
+import type { State } from "@/lib/shapes";
+import { usePoll } from "@/components/usePoll";
+import { Logo } from "@/components/brand/logo";
+
+const CARDS = [
+  { at: 0, big: "150,000 people. One field.", small: "" },
+  { at: 3.5, big: "Someone just collapsed.", small: "How do they ask for help, and how does help find them?" },
+  { at: 8, big: "Sylo", small: "The help line for a festival crowd. One tap to ask. The fastest way for the team." },
+];
+const INTRO_S = 12.5;
+const PHONE = { w: 390, h: 800, scale: 0.43 };
+
+export default function Film() {
+  const [started, setStarted] = useState<number | null>(null);
+  const [clock, setClock] = useState(0);
+  const [ended, setEnded] = useState(false);
+  const sawDemo = useRef(false);
+  const asked = useRef(false);
+  const { data: state } = usePoll<State>(started === null ? null : "/api/state");
+
+  useEffect(() => {
+    // Known only in the browser.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (new URLSearchParams(window.location.search).has("auto")) setStarted(Date.now());
+  }, []);
+
+  useEffect(() => {
+    if (started === null) return;
+    const timer = setInterval(() => setClock((Date.now() - started) / 1000), 200);
+    return () => clearInterval(timer);
+  }, [started]);
+
+  // The story starts when the opening cards are over.
+  useEffect(() => {
+    if (started === null || asked.current || clock < INTRO_S - 1.5) return;
+    asked.current = true;
+    void fetch("/api/demo", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "start" }) });
+  }, [started, clock]);
+
+  useEffect(() => {
+    if (!state) return;
+    if (state.demo) sawDemo.current = true;
+    else if (sawDemo.current) setEnded(true);
+  }, [state]);
+
+  const intro = started !== null && clock < INTRO_S;
+  const card = [...CARDS].reverse().find((c) => clock >= c.at) ?? CARDS[0];
+
+  // The phones follow the newest call that has a team; the fan's phone shows that call's beacon.
+  const live = (state?.cases ?? []).filter((c) => c.status === "assigned" || c.status === "with_person");
+  const shown = live[live.length - 1] ?? null;
+  const waiting = (state?.cases ?? []).find((c) => c.status === "open" && c.team_kind) ?? null;
+  const fan = shown ?? waiting;
+  const fanSrc = fan?.beacon_key ? `/beacon/${fan.id}?k=${fan.beacon_key}` : null;
+  const teamSrc = shown?.team ? `/team/${shown.team}` : null;
+
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-[#05070b] text-white" style={{ fontFamily: "var(--font-sans, system-ui)" }}>
+      <div className="absolute inset-y-0 left-0" style={{ right: 300 }}>
+        {started !== null ? <iframe src="/hub" title="Control room" className="h-full w-full border-0" /> : null}
+      </div>
+
+      <div className="absolute inset-y-0 right-0 flex w-[300px] flex-col items-center justify-center gap-5 border-l border-white/10 bg-[#080b12]">
+        <Phone label="The fan's phone" src={fanSrc} idle="No call" />
+        <Phone label="The team's phone" src={teamSrc} idle="No team on the way" />
+      </div>
+
+      <div
+        className="absolute inset-0 grid place-items-center bg-[#05070b] text-center transition-opacity duration-1000"
+        style={{ opacity: intro || started === null ? 1 : 0, pointerEvents: intro || started === null ? "auto" : "none" }}
+      >
+        {started === null ? (
+          <button onClick={() => setStarted(Date.now())} className="rounded-full border border-white/20 px-8 py-4 text-xl">Play the film</button>
+        ) : (
+          <div key={card.big} className="sylo-pop-in px-10">
+            {card.big === "Sylo" ? <div className="mb-6 flex justify-center"><Logo className="size-24 rounded-3xl" /></div> : null}
+            <div className="text-6xl font-semibold tracking-tight">{card.big}</div>
+            {card.small ? <div className="mx-auto mt-6 max-w-3xl text-2xl text-[#aab3c5]">{card.small}</div> : null}
+          </div>
+        )}
+      </div>
+
+      <div
+        className="absolute inset-0 grid place-items-center bg-[#05070b]/95 text-center transition-opacity duration-1000"
+        style={{ opacity: ended ? 1 : 0, pointerEvents: "none" }}
+      >
+        <div>
+          <div className="mb-6 flex justify-center"><Logo className="size-24 rounded-3xl" /></div>
+          <div className="text-6xl font-semibold tracking-tight">Sylo</div>
+          <div className="mt-5 text-3xl text-[#aab3c5]">Help finds you.</div>
+          <div className="mt-10 text-lg text-[#7b869c]">Every screen in this film is the real app, running live on a simulated crowd.</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Phone({ label, src, idle }: { label: string; src: string | null; idle: string }) {
+  const w = PHONE.w * PHONE.scale;
+  const h = PHONE.h * PHONE.scale;
+  return (
+    <div className="text-center">
+      <div className="mb-2 text-xs uppercase tracking-[0.18em] text-[#7b869c]">{label}</div>
+      <div className="relative overflow-hidden rounded-[26px] border-[5px] border-[#1c2433] bg-[#0b0e14]" style={{ width: w + 10, height: h + 10 }}>
+        {src ? (
+          <iframe key={src} src={src} title={label} className="border-0" style={{ width: PHONE.w, height: PHONE.h, transform: `scale(${PHONE.scale})`, transformOrigin: "top left" }} />
+        ) : (
+          <div className="grid h-full place-items-center text-sm text-[#4d5871]">{idle}</div>
+        )}
+      </div>
+    </div>
+  );
+}
