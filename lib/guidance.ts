@@ -37,7 +37,7 @@ export type Step = {
   pole: string | null;
 };
 
-export type Turn = "straight" | "slight-left" | "left" | "slight-right" | "right" | "arrive";
+export type Turn = "straight" | "slight-left" | "left" | "sharp-left" | "slight-right" | "right" | "sharp-right" | "arrive";
 
 /** Options for `guide`. */
 export type GuideOptions = {
@@ -78,7 +78,9 @@ export function turnAt(points: Point[], along: number): Turn {
   const size = Math.abs(angle);
   if (size < 20) return "straight";
   if (size < 55) return angle > 0 ? "slight-right" : "slight-left";
-  return angle > 0 ? "right" : "left";
+  if (size < 125) return angle > 0 ? "right" : "left";
+  // Almost back the way the team came.
+  return angle > 0 ? "sharp-right" : "sharp-left";
 }
 
 type PoleLike = { label: string; x: number; y: number };

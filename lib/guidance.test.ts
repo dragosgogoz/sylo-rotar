@@ -165,3 +165,11 @@ test("a team already on its way is not told to leave anywhere", () => {
   const inside = guide(site, [{ x: 150, y: 100 }, { x: 220, y: 100 }], { underway: true });
   assert.deepEqual(inside.map((s) => s.kind), ["arrive"]);
 });
+
+test("a turn of more than about 125 degrees is a sharp one", () => {
+  // East for 100 m, then back to the south-west.
+  const right = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 20, y: 40 }];
+  assert.equal(turnAt(right, 100), "sharp-right");
+  const left = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 20, y: -40 }];
+  assert.equal(turnAt(left, 100), "sharp-left");
+});

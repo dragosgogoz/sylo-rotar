@@ -382,7 +382,7 @@ export default function Hub() {
       if (!c.reading) continue;
       const before = lastLevels.current[c.id];
       if (before !== c.reading.level && c.reading.in_use) {
-        toast(`${c.name}`, { description: `AI estimate: level ${c.reading.level}, ${LEVEL_NAME[c.reading.level].toLowerCase()}${before ? ` (was ${before})` : ""}` });
+        toast(`${c.name}`, { description: `Sylo estimate: level ${c.reading.level}, ${LEVEL_NAME[c.reading.level].toLowerCase()}${before ? ` (was ${before})` : ""}` });
       }
       lastLevels.current[c.id] = c.reading.level;
     }
@@ -615,7 +615,7 @@ export default function Hub() {
                     <div className="space-y-3">
                       <label className="flex cursor-pointer items-center justify-between gap-6 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm">
                         <span>
-                          <span className="block">AI watching</span>
+                          <span className="block">Sylo watching</span>
                           <span className="block text-[13px] text-[#aab3c5]">A vision model reads one frame of each camera every 15 seconds.</span>
                         </span>
                         <Switch checked={watching} onCheckedChange={setWatching} className="data-checked:bg-[#e23d14] data-unchecked:bg-white/15 [&>span]:!bg-white" />

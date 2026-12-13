@@ -128,7 +128,7 @@ export function CameraTiles({ cameras: all, now, watching, placeName, only, onAl
                 {watching ? (
                   <span className="flex shrink-0 items-center gap-1.5 rounded-md bg-black/50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em] text-[#e8ebf2]">
                     <span className={`size-1.5 rounded-full ${reading ? "animate-pulse bg-[#ffb020]" : "bg-[#16c253]"}`} />
-                    {reading ? "Reading" : "AI watching"}
+                    {reading ? "Reading" : "Sylo watching"}
                   </span>
                 ) : null}
               </div>
@@ -138,7 +138,7 @@ export function CameraTiles({ cameras: all, now, watching, placeName, only, onAl
 
             <div className="space-y-2 px-3 pb-3 pt-2.5">
               <div className="flex items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.08em] text-[#7b869c]">
-                <span className="flex items-center gap-1.5"><ScanEye className="size-3.5" /> AI estimate</span>
+                <span className="flex items-center gap-1.5"><ScanEye className="size-3.5" /> Sylo estimate</span>
                 {r ? <span className="normal-case tracking-normal text-[#aab3c5]">Confidence: {r.confidence}</span> : null}
               </div>
 

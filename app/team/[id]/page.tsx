@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, ArrowUp, ArrowUpLeft, ArrowUpRight, ChevronUp, CornerUpLeft, CornerUpRight, DoorOpen, Flag, Lightbulb, MapPin, Maximize2, Navigation, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowUp, ArrowUpLeft, ArrowUpRight, ChevronUp, CornerDownLeft, CornerDownRight, CornerUpLeft, CornerUpRight, DoorOpen, Flag, Lightbulb, MapPin, Maximize2, Navigation, TriangleAlert } from "lucide-react";
 import type { Case, Colour, Point, Route, State, Team } from "@/lib/shapes";
 import { guide, type Step, type Turn } from "@/lib/guidance";
 import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
@@ -493,6 +493,8 @@ function TurnArrow({ turn, kind, className }: { turn: Turn; kind: Step["kind"]; 
   const Icon =
     kind === "leave" ? Flag
     : kind === "arrive" || turn === "arrive" ? MapPin
+    : turn === "sharp-left" ? CornerDownLeft
+    : turn === "sharp-right" ? CornerDownRight
     : turn === "left" ? CornerUpLeft
     : turn === "right" ? CornerUpRight
     : turn === "slight-left" ? ArrowUpLeft

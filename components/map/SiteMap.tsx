@@ -708,7 +708,7 @@ export function SiteMap({
             <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} rx={6} fill="none" stroke={tone} strokeWidth={u * 0.09} strokeDasharray={`${u * 0.5} ${u * 0.4}`} opacity={0.8} style={{ pointerEvents: "none" }} />
             <g style={{ ...keepUp(cx, cy), cursor: onSelectCamera ? "pointer" : undefined }}
               onClick={onSelectCamera ? (e) => { if (!dragged.current && !onPickPoint) { e.stopPropagation(); onSelectCamera(cam.id); } } : undefined}
-              {...hint(cam.name, live ? `AI estimate: level ${cam.level}` : cam.busy ? "Reading a frame" : "Not reading now")}>
+              {...hint(cam.name, live ? `Sylo estimate: level ${cam.level}` : cam.busy ? "Reading a frame" : "Not reading now")}>
               <circle cx={cx} cy={cy} r={r} fill="#0b0e14" stroke={tone} strokeWidth={r * 0.16} />
               <Glyph name="camera" x={cx} y={cy} size={r * 1.25} colour={live ? "#ffffff" : "#aab3c5"} weight={2.2} />
               {cam.busy ? <circle cx={cx} cy={cy} r={r * 1.35} fill="none" stroke={tone} strokeWidth={r * 0.1} className="sylo-edge" opacity={0.7} /> : null}
