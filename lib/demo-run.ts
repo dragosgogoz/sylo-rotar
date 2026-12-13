@@ -17,7 +17,7 @@ export type DemoStep = {
  * here at the latest; the steps after it keep their distance from it.
  */
 export const DEMO_STEPS: DemoStep[] = [
-  { id: "calm", at: 0, label: "A calm evening. 60,000 people on site." },
+  { id: "calm", at: 0, label: "A calm evening. The site is filling up." },
   { id: "set", at: 5, label: "The headline set starts. The front fills." },
   { id: "camera", at: 20, label: "Camera 1 confirms: shoulder to shoulder." },
   { id: "call", at: 27, label: "A fan taps one button." },
@@ -25,9 +25,9 @@ export const DEMO_STEPS: DemoStep[] = [
   { id: "change", at: 38, label: "The crowd moved. Sylo changes the way." },
   { id: "arrive", at: 95, label: "The medic is with the person." },
   { id: "found", at: 101, label: "Found by colour and match code." },
-  { id: "fire", at: 108, label: "Fire at the east market. Security goes, not a medic." },
+  { id: "fire", at: 108, label: "A fire on the far side. Security goes, not a medic." },
   { id: "fire-change", at: 114, label: "A crowd gathers on the way. Sylo sends security round it." },
-  { id: "lost", at: 124, label: "A lost friend at the north food court. A steward goes; the medics stay free." },
+  { id: "lost", at: 124, label: "A lost friend across the site. A steward goes; the medics stay free." },
   { id: "lost-change", at: 130, label: "The lane ahead fills up. The steward's way changes while walking." },
   { id: "report", at: 140, label: "A report. No team is sent: the control room decides." },
   { id: "wrap", at: 148, label: "Every call has its own colour, its own team, its own live way." },

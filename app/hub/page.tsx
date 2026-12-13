@@ -651,10 +651,17 @@ export default function Hub() {
 
                   {dock === "sim" ? (
                     <div className="space-y-4 text-sm">
+                      <a href="/builder" className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 transition hover:bg-white/10">
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium">Event builder</div>
+                          <div className="text-[13px] text-[#aab3c5]">Draft the map of another event with AI, edit it, and run Sylo on it.</div>
+                        </div>
+                        <MapPinPlus className="size-4 shrink-0 text-[#aab3c5]" />
+                      </a>
                       <div className="flex items-center gap-3 rounded-xl border border-[#e23d14]/40 bg-[#e23d14]/10 px-3 py-2.5">
                         <div className="min-w-0 flex-1">
                           <div className="font-medium">Run the demo</div>
-                          <div className="text-[13px] text-[#aab3c5]">Plays the whole story by itself, in about three minutes. It starts with a reset.</div>
+                          <div className="text-[13px] text-[#aab3c5]">Plays the whole story by itself, in about two and a half minutes. It starts with a reset.</div>
                         </div>
                         {story ? (
                           <Button size="sm" variant="outline" className={QUIET} onClick={() => playDemo("stop")}><Square /> Stop</Button>

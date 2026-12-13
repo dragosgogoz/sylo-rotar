@@ -14,3 +14,6 @@ data/state.json
 
 # Screen recordings of the demo: large, kept on this Mac only
 recordings/
+
+# The site made in the event builder: generated, kept on this Mac
+data/custom/

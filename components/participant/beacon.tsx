@@ -176,18 +176,8 @@ export function useMorseTorch(active: boolean) {
     else start(false);
   }
 
-  // The light starts by itself with the beacon, once. If the phone says no, the screen signals alone.
-  const tried = useRef(false);
-  const begin = useRef(start);
-  useEffect(() => {
-    begin.current = start;
-  });
-  useEffect(() => {
-    if (!active || !offered || tried.current) return;
-    tried.current = true;
-    begin.current(true);
-  }, [active, offered]);
-
+  // The light starts only when the person taps its button: a page that turns the
+  // camera on by itself makes the phone ask for the camera's permission again and again.
   // Spell the word, again and again.
   useEffect(() => {
     if (!on || !active) return;
