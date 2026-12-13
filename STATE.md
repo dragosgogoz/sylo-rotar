@@ -64,3 +64,15 @@
 - AI conversation export: `recordings/ai-conversation.md` (git-ignored), emails and home folder name removed.
 - Live demo: Cloudflare quick tunnel + keep-awake for 4 h from 09:00. One shared app for all visitors.
 - Not done: music in the video, choosing between several built events (only the festival and the last built event exist).
+
+## Submitted (13 Dec, about 09:53)
+
+- The form is submitted. It can still be changed until 10:05.
+- Repository: https://github.com/dragosgogoz/sylo-rotar (public, `main` = `cretzu/integration` at `8bb8b29`).
+- Demo video: https://youtu.be/VbyOQNQRUg0 (Unlisted, the file is `recordings/sylo-film-v4.mp4`). The trailers were not uploaded: `recordings/sylo-trailer.mp4` (3 min 32 s) and `recordings/sylo-trailer-short.mp4` (58 s, made from the page `/trailer`).
+- Live demo: https://improve-tahoe-defines-pizza.trycloudflare.com/hub. It lives only while this Mac is awake, plugged in and online, with the dev server and the tunnel running. Keep-awake ends about 13:00; the address changes if the tunnel restarts.
+- Attached: `presentation/Sylo-presentation-EN.pdf` (13 slides) and `recordings/ai-conversation.md` (exported about 09:00).
+- Also made: `presentation/Sylo-route-analysis.pdf`, one page. Simulation of 300 medical calls: 3.4 min with Sylo against 8.4 min without (`node scripts/route-analysis.ts`). The medical facts on it were written from memory, not looked up again.
+- Checked at 09:56: repo public, repo and PDF links 200, all demo pages 200 through the tunnel (`/hub`, `/`, `/?w=BP-DEMO-41`, `/team`, `/builder`, `/film`, `/trailer`, `/api/state`), the YouTube link answers, 136 tests pass.
+- Not checked: any video watched end to end, the QR codes with a real phone, the pitch itself.
+- Next: if chosen as a finalist, a short pitch (the 13-slide PDF, then the live control room with "Run demo").
