@@ -480,7 +480,7 @@ export function SiteMap({
     <div
       ref={holder}
       className={className}
-      style={{ position: "relative", overflow: "hidden", background: c.outside, touchAction: following || zoom.z === 1 ? "pan-y" : "none" }}
+      style={{ position: "relative", overflow: "hidden", background: c.outside, userSelect: "none", WebkitUserSelect: "none", touchAction: following || zoom.z === 1 ? "pan-y" : "none" }}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
