@@ -58,7 +58,7 @@
 ## Hand-in (13 Dec, about 09:15)
 
 - `main` = everything, pushed; repo is public. Later commits (film builder card, recorder fix, this note) are local until pushed.
-- Video to upload: `recordings/sylo-film-v3.mp4` (174 s, 1920x1080): opening cards, live demo with both phones, event builder card, closing card. Checked by frames, not watched end to end. Do not use `sylo-film-v2.mp4` (green band).
+- Video to upload: `recordings/sylo-film-v4.mp4` (174 s, 1920x1080, no pop-up over the map, closed area labelled): opening cards, live demo with both phones, event builder card, closing card. Checked by frames, not watched end to end. Do not use v2 (green band) or v3 (pop-up over the map).
 - Recorder: `node scripts/record-demo.mjs recordings/<name> 174 /film 165` (no window, full HD). `SHOW=1` records with a visible window.
 - All 8 help buttons checked through the API: right team kind suggested, sending works, route returned (tight / report / other go to the control room, no team).
 - AI conversation export: `recordings/ai-conversation.md` (git-ignored), emails and home folder name removed.
