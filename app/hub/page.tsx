@@ -642,7 +642,12 @@ export default function Hub() {
                     </div>
                   ) : null}
 
-                  {dock === "code" ? <CodeTile path="/?test" note="Opens the participant page on a phone. In this test version the participant taps the map to say where they are." /> : null}
+                  {dock === "code" ? (
+                    <div className="space-y-5">
+                      <CodeTile path={`/?w=${DEMO_WRISTBAND}`} size={200} note="Participant: stands for the code printed on a wristband. The phone opens the help page already linked to that wristband." />
+                      <CodeTile path="/team" size={140} note="Staff: opens the team list. Each team also has its own code on its card." />
+                    </div>
+                  ) : null}
 
                   {dock === "sim" ? (
                     <div className="space-y-4 text-sm">
@@ -887,9 +892,15 @@ function Legend({ onSite }: { onSite: number | null }) {
   );
 }
 
+/** An invented wristband code for the demo. */
+const DEMO_WRISTBAND = "BP-DEMO-41";
+
 /** A code to scan, black on white so every phone camera reads it. */
 function CodeTile({ path, note, size = 220 }: { path: string; note?: string; size?: number }) {
-  const url = typeof window === "undefined" ? path : `${window.location.origin}${path}`;
+  // On the presenter's Mac the page runs on localhost, which no phone can open:
+  // NEXT_PUBLIC_PHONE_URL holds the public address the phones use instead.
+  const base = process.env.NEXT_PUBLIC_PHONE_URL || (typeof window === "undefined" ? "" : window.location.origin);
+  const url = `${base}${path}`;
   return (
     <div className="text-center">
       <div className="inline-block rounded-xl bg-white p-2"><QRCodeSVG value={url} size={size} marginSize={2} /></div>
