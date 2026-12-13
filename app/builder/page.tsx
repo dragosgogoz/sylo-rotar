@@ -67,6 +67,8 @@ export default function Builder() {
   const [photos, setPhotos] = useState<string[]>([]);
   const [last, setLast] = useState<Draft | null>(null);
   const [realMap, setRealMap] = useState(false);
+  const [over, setOver] = useState(false);
+  const [custom, setCustom] = useState<{ name: string; type: PlaceType }>({ name: "", type: "junction" });
   const [refused, setRefused] = useState<string[]>([]);
   const [using, setUsing] = useState<"main" | "custom">("main");
   const svg = useRef<SVGSVGElement>(null);
@@ -122,9 +124,9 @@ export default function Builder() {
     svg.current?.releasePointerCapture(e.pointerId);
   }
 
-  function add(type: PlaceType) {
+  function add(type: PlaceType, label?: string) {
     const size = type === "arena" ? [200, 120] : type === "stage" ? [160, 50] : type === "food" ? [120, 80] : [50, 50];
-    const place: DraftPlace = { name: `${LOOK[type].name} ${draft.places.filter((p) => p.type === type).length + 1}`, type, x: snap(draft.width / 2 - size[0] / 2), y: snap(draft.height / 2 - size[1] / 2), width: size[0], height: size[1] };
+    const place: DraftPlace = { name: label?.trim() || `${LOOK[type].name} ${draft.places.filter((p) => p.type === type).length + 1}`, type, x: snap(draft.width / 2 - size[0] / 2), y: snap(draft.height / 2 - size[1] / 2), width: size[0], height: size[1] };
     setDraft((d) => ({ ...d, places: [...d.places, place] }));
     setPicked(draft.places.length);
   }
@@ -313,7 +315,12 @@ export default function Builder() {
       </aside>
 
       {/* Middle: the plan. */}
-      <main className="relative flex min-w-0 flex-1 items-center justify-center py-4">
+      <main
+        className="relative flex min-w-0 flex-1 items-center justify-center py-4"
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); takePlan(e.dataTransfer.files?.[0]); }}
+      >
         <svg
           ref={svg}
           viewBox={`0 0 ${draft.width} ${draft.height}`}
@@ -371,13 +378,14 @@ export default function Builder() {
         </svg>
 
         {!image && draft.places.length === 0 ? (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center">
-            <div className="max-w-sm text-center">
-              <FileUp className="mx-auto mb-3 size-8 text-[#7b869c]" />
-              <div className="text-lg font-medium">Start with the site plan</div>
-              <p className="mt-1.5 text-sm leading-snug text-[#7b869c]">Upload the blueprint the organiser already has, or use the sample plan on the left. The AI reads it and drafts the map; you correct it; Sylo adds the paths, the poles and the teams.</p>
+          <label className="absolute inset-0 grid cursor-pointer place-items-center">
+            <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => takePlan(e.target.files?.[0])} />
+            <div className={`max-w-sm rounded-2xl border border-dashed px-8 py-7 text-center transition ${over ? "border-[#ff5a1f] bg-[#ff5a1f]/10" : "border-white/15 hover:border-white/35 hover:bg-white/[0.03]"}`}>
+              <FileUp className={`mx-auto mb-3 size-8 ${over ? "text-[#ff8a5c]" : "text-[#7b869c]"}`} />
+              <div className="text-lg font-medium">{over ? "Drop the plan here" : "Start with the site plan"}</div>
+              <p className="mt-1.5 text-sm leading-snug text-[#7b869c]">Click here or drop the blueprint the organiser already has. The AI reads it and drafts the map; you correct it; Sylo adds the paths, the poles and the teams.</p>
             </div>
-          </div>
+          </label>
         ) : null}
 
         <div className="absolute right-4 top-7 flex flex-col items-end gap-2">
@@ -413,6 +421,23 @@ export default function Builder() {
               </button>
             ))}
           </div>
+        </div>
+
+        <div>
+          <div className={LABEL}>Your own place</div>
+          <div className="space-y-1.5">
+            <input className={`${FIELD} select-text`} placeholder="Name, for example Camping or VIP" value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
+            <div className="flex gap-1.5">
+              <select className={FIELD} aria-label="Behaves like" value={custom.type} onChange={(e) => setCustom({ ...custom, type: e.target.value as PlaceType })}>
+                {BUILDER_TYPES.map((type) => <option key={type} value={type} className="bg-[#10141d]">Behaves like: {LOOK[type].name}</option>)}
+              </select>
+              <button disabled={!custom.name.trim()} onClick={() => { add(custom.type, custom.name); setCustom({ ...custom, name: "" }); }} className="shrink-0 rounded-lg bg-white/[0.08] px-3 text-sm ring-1 ring-white/15 transition hover:bg-white/[0.14] disabled:opacity-40">Add</button>
+            </div>
+            <button onClick={() => add("backstage", `No-go area ${draft.places.filter((p) => p.name.startsWith("No-go area")).length + 1}`)} className="flex w-full items-center gap-2 rounded-lg border border-dashed border-white/15 px-2.5 py-2 text-left text-[13px] text-[#aab3c5] transition hover:border-white/35 hover:text-white">
+              <span className="size-2.5 shrink-0 rounded-sm bg-[#0b0f17] ring-1 ring-white/40" /> No-go area: a lake, a building, a fenced zone <Plus className="ml-auto size-3.5 shrink-0" />
+            </button>
+          </div>
+          <p className="mt-2 text-xs leading-snug text-[#7b869c]">Walkable ground: everything inside the plot, except stages, backstage, the control room and the no-go areas. Routes and the crowd never cross those.</p>
         </div>
 
         <div className="border-t border-white/10 pt-4">
