@@ -11,3 +11,6 @@ uploads/
 *.tsbuildinfo
 next-env.d.ts
 data/state.json
+
+# Screen recordings of the demo: large, kept on this Mac only
+recordings/
