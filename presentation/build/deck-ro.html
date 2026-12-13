@@ -28,9 +28,9 @@
   .card h3 { font-size: 31px; font-weight: 600; margin-bottom: 12px; letter-spacing: -.01em; }
   .card p { font-size: 23px; }
   .num { display: inline-flex; width: 52px; height: 52px; border-radius: 50%; align-items: center; justify-content: center; background: #22c55e; color: #04130a; font-weight: 700; font-size: 25px; margin-bottom: 20px; }
-  .shot { position: relative; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 30px 80px rgba(0,0,0,.55); background: #0b0f17; }
+  .shot { position: relative; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255,255,255,.12); background: #0b0f17; }
   .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .phone { position: relative; width: 300px; height: 640px; border-radius: 44px; border: 9px solid #1a2230; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.6); background: #0b0f17; flex: none; }
+  .phone { position: relative; width: 300px; height: 640px; border-radius: 44px; border: 9px solid #1a2230; overflow: hidden; background: #0b0f17; flex: none; }
   .phone img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
   ul { list-style: none; }
   li { padding-left: 34px; position: relative; margin-bottom: 18px; }
@@ -148,6 +148,22 @@
   <div class="foot"><span>Sylo</span><span>06</span></div>
 </section>
 
+<!-- 6b Cameras -->
+<section class="slide">
+  <div class="kicker">Camere</div>
+  <h2 style="font-size:58px">AI citește camerele pe care locul le are deja.</h2>
+  <div style="display:flex; gap:56px; margin-top:44px; align-items:flex-start">
+    <div class="shot" style="width:1040px; height:585px"><span class="tag" style="left:18px; top:18px">Camera 1 · imagini de arhivă, nu acest festival</span><span class="tag real" style="left:18px; bottom:18px; font-size:20px; padding:12px 20px">Exemplu de citire: nivel 5 din 5 · umăr la umăr</span><img src="img/camera.jpg" alt=""></div>
+    <ul style="flex:1; margin-top:6px">
+      <li><b>O singură întrebare simplă.</b> AI privește un cadru de la cameră și răspunde: cât de plină este zona, de la 1 (liber) la 5 (umăr la umăr)?</li>
+      <li><b>Stabil, fără salturi.</b> Sylo folosește valoarea din mijloc a ultimelor trei citiri, deci un cadru greșit nu schimbă nimic.</li>
+      <li><b>Schimbă traseele.</b> Nivelul apare pe hartă, iar echipele sunt trimise pe lângă zona aglomerată.</li>
+      <li><b>Citește mulțimea, nu oamenii.</b> Răspunsul este un număr pentru o zonă. Nimeni nu este identificat.</li>
+    </ul>
+  </div>
+  <div class="foot"><span>Sylo</span><span>07</span></div>
+</section>
+
 <!-- 7 Hardware concept -->
 <section class="slide">
   <div style="display:flex; gap:70px; height:100%; align-items:center">
@@ -169,7 +185,7 @@
       <p style="font-size:20px; margin-top:18px; color:#7d8a9c">Stâlpii și ecranele sunt un concept de hardware. În aplicație există azi pe hartă: 125 de poziții de stâlpi propuse de Sylo.</p>
     </div>
   </div>
-  <div class="foot"><span>Sylo</span><span>07</span></div>
+  <div class="foot"><span>Sylo</span><span>08</span></div>
 </section>
 
 <!-- 8 How the lights guide -->
@@ -182,7 +198,7 @@
     <div class="shot" style="height:560px"><span class="tag" style="left:16px; top:16px">Imagine concept</span><img src="img/06-medics-follow.jpg" alt=""></div>
   </div>
   <p class="lead" style="font-size:27px; max-width:none; margin-top:30px">Se aprind doar stâlpii de pe traseul ales. Echipa nu citește o hartă în timp ce își face loc prin mulțime: urmează luminile. Traseul din spatele lor este cel calculat azi de aplicație.</p>
-  <div class="foot"><span>Sylo</span><span>08</span></div>
+  <div class="foot"><span>Sylo</span><span>09</span></div>
 </section>
 
 <!-- 9 Builder -->
@@ -200,7 +216,7 @@
       <p style="font-size:21px; margin-top:24px; color:#7d8a9c">Merge pentru festivaluri, stadioane, evenimente în oraș. Urmează: planul fixat pe o hartă reală, ca pozițiile GPS să cadă pe el.</p>
     </div>
   </div>
-  <div class="foot"><span>Sylo</span><span>09</span></div>
+  <div class="foot"><span>Sylo</span><span>10</span></div>
 </section>
 
 <!-- 10 Honest status -->
@@ -217,7 +233,7 @@
       <ul><li style="font-size:23px">Un pilot cu date reale despre mulțime, la un eveniment</li><li style="font-size:23px">Un raport pentru organizator după fiecare eveniment</li><li style="font-size:23px">Prognoza mulțimii cu zece minute înainte</li><li style="font-size:23px">Mai multe limbi pentru vizitatorii străini</li></ul></div>
   </div>
   <p class="lead" style="font-size:25px; max-width:none; margin-top:40px">Mulțimea din demo este simulată, iar toate codurile de brățară sunt inventate. Nu se folosesc nicăieri date personale reale.</p>
-  <div class="foot"><span>Sylo</span><span>10</span></div>
+  <div class="foot"><span>Sylo</span><span>11</span></div>
 </section>
 
 <!-- 11 Result -->
@@ -231,7 +247,7 @@
     <p class="lead">Echipa nu caută. Merge pe cel mai rapid drum, urmează luminile și caută o culoare și un cod.</p>
     <p class="lead" style="color:#eef2f7">Pentru organizator: mai puține minute pierdute, o evidență a fiecărui apel și o imagine clară a zonelor unde mulțimea a fost periculoasă.</p>
   </div>
-  <div class="foot"><span>Sylo</span><span>11</span></div>
+  <div class="foot"><span>Sylo</span><span>12</span></div>
 </section>
 
 <!-- 12 Closing -->

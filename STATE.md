@@ -50,7 +50,7 @@
 
 ## Presentation PDF (13 Dec, about 08:45)
 
-- Done: `presentation/Sylo-presentation-EN.pdf` and `presentation/Sylo-presentation-RO.pdf`, 12 slides each, all pages looked at.
+- Done: `presentation/Sylo-presentation-EN.pdf` and `presentation/Sylo-presentation-RO.pdf`, 13 slides each, all pages looked at.
 - How it is made: `presentation/build/deck.html` (English slides) -> `python3 presentation/build/make-ro.py` writes `deck-ro.html` -> Chrome headless `--print-to-pdf`. Pictures used by the slides are in `presentation/build/img/`. The full-size originals in `presentation/images/` are not in git (25 MB).
 - `/builder?last` opens the builder with the last built draft (used for the screenshot).
 - Still not done: trailer (open question: show the event builder in it or not), merge into `main` and push (waiting for a yes), repo public, README for the jury, AI conversation export.

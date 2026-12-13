@@ -18,6 +18,7 @@ const CARDS = [
   { at: 8, big: "Sylo", small: "The help line for a festival crowd. One tap to ask. The fastest way for the team." },
 ];
 const INTRO_S = 12.5;
+const CAMERA_S = 8;
 const BUILDER_S = 9;
 const PHONE = { w: 390, h: 800, scale: 0.43 };
 
@@ -57,8 +58,9 @@ export default function Film() {
   const intro = started !== null && clock < INTRO_S;
   // After the story: first the event builder (a still of the real page), then the closing card.
   const sinceEnd = endedAt === null || started === null ? null : clock - (endedAt - started) / 1000;
-  const builderCard = sinceEnd !== null && sinceEnd < BUILDER_S;
-  const ended = sinceEnd !== null && sinceEnd >= BUILDER_S;
+  const cameraCard = sinceEnd !== null && sinceEnd < CAMERA_S;
+  const builderCard = sinceEnd !== null && sinceEnd >= CAMERA_S && sinceEnd < CAMERA_S + BUILDER_S;
+  const ended = sinceEnd !== null && sinceEnd >= CAMERA_S + BUILDER_S;
   const card = [...CARDS].reverse().find((c) => clock >= c.at) ?? CARDS[0];
 
   // The phones follow the newest call that has a team; the fan's phone shows that call's beacon.
@@ -93,6 +95,23 @@ export default function Film() {
             {card.small ? <div className="mx-auto mt-6 max-w-3xl text-2xl text-[#aab3c5]">{card.small}</div> : null}
           </div>
         )}
+      </div>
+
+      <div
+        className="absolute inset-0 flex flex-col items-center justify-center gap-7 bg-[#05070b] px-16 text-center transition-opacity duration-1000"
+        style={{ opacity: cameraCard ? 1 : 0, pointerEvents: "none" }}
+      >
+        <div>
+          <div className="text-sm uppercase tracking-[0.3em] text-[#22c55e]">Cameras</div>
+          <div className="mt-3 text-5xl font-semibold tracking-tight">AI reads the cameras the site already has.</div>
+          <div className="mt-3 text-2xl text-[#aab3c5]">How packed is this area, from 1 to 5? The answer goes on the map and changes the routes.</div>
+        </div>
+        <div className="relative max-h-[60%]">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/film/camera.jpg" alt="A camera frame" className="max-h-[560px] rounded-2xl border border-white/10" />
+          <div className="absolute bottom-4 left-4 rounded-full border border-[#22c55e] bg-black/70 px-5 py-2 text-xl text-[#5ee08f]">Sylo reads: level 5 of 5 · shoulder to shoulder</div>
+        </div>
+        <div className="text-sm uppercase tracking-[0.2em] text-[#7b869c]">Camera 1 · stock footage, not this festival · it reads the crowd, not people</div>
       </div>
 
       <div
