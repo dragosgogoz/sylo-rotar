@@ -146,6 +146,27 @@ function realSiteFile(): string {
   return path.join(process.cwd(), "data", "site.json");
 }
 
+function customFolder(): string {
+  return path.join(process.cwd(), "data", "custom");
+}
+
+/** Where the event builder keeps the site it made: the site, its teams and how many people it expects. */
+export function customFiles() {
+  const folder = customFolder();
+  return { folder, site: path.join(folder, "site.json"), teams: path.join(folder, "teams.json"), schedule: path.join(folder, "schedule.json"), meta: path.join(folder, "meta.json"), active: path.join(folder, "active") };
+}
+
+/** True while the app runs on the site made in the event builder. */
+export function usingCustom(): boolean {
+  const files = customFiles();
+  return existsSync(files.active) && existsSync(files.site);
+}
+
+/** Forgets the site read earlier, so the next question reads the file in use now. */
+export function forgetSite() {
+  loaded = null;
+}
+
 /** True while there is no data/site.json and the small placeholder site is in use. */
 export function usingPlaceholder(): boolean {
   return !existsSync(realSiteFile());
@@ -155,7 +176,7 @@ export function usingPlaceholder(): boolean {
 export function loadSite(): Site {
   if (loaded) return loaded;
   const real = realSiteFile();
-  const file = existsSync(real) ? real : path.join(process.cwd(), "data", "site.placeholder.json");
+  const file = usingCustom() ? customFiles().site : existsSync(real) ? real : path.join(process.cwd(), "data", "site.placeholder.json");
   let site: unknown;
   try {
     site = JSON.parse(readFileSync(file, "utf8"));

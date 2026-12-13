@@ -2,7 +2,7 @@
 // data/state.json after each change, so a restart keeps the cases.
 
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Book, type TeamSeed, type Tools, checkTeams, newBook } from "./cases.ts";
 import { type Crowd, type SetRow, crowdDensity, crowdLevels, dotIn, newCrowd, stepCrowd } from "./crowd.ts";
@@ -12,7 +12,7 @@ import {
 } from "./route.ts";
 import { CAMERAS, FRESH_MS, type Watch, newWatch, withCameras } from "./ai/cameras.ts";
 import type { Case, Level, Point, Route, Team } from "./shapes.ts";
-import { centre, loadSite, usingPlaceholder } from "./site.ts";
+import { centre, customFiles, forgetSite, loadSite, usingCustom, usingPlaceholder } from "./site.ts";
 
 // Kept on globalThis so every address, and every reload in development, shares one Book and one Crowd.
 const shelf = globalThis as {
@@ -31,6 +31,15 @@ const STEP_MS = 1000;
 const MOST_STEPS_AT_ONCE = 20;
 
 function loadSchedule(): SetRow[] {
+  // A site from the event builder brings the line-up the builder made for it.
+  if (usingCustom()) {
+    try {
+      const rows = JSON.parse(readFileSync(customFiles().schedule, "utf8"));
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  }
   const name = usingPlaceholder() ? "schedule.placeholder.json" : "schedule.json";
   const file = path.join(process.cwd(), "data", name);
   if (!existsSync(file)) return [];
@@ -44,7 +53,14 @@ function loadSchedule(): SetRow[] {
 
 function freshCrowd(): Crowd {
   // The real site is for 150,000 people; the placeholder is much smaller. Four in ten are in at the start.
-  const people = usingPlaceholder() ? 60_000 : 150_000;
+  let people = usingPlaceholder() ? 60_000 : 150_000;
+  if (usingCustom()) {
+    try {
+      people = Number(JSON.parse(readFileSync(customFiles().meta, "utf8")).people) || 20_000;
+    } catch {
+      people = 20_000;
+    }
+  }
   return newCrowd(loadSite(), loadSchedule(), { people, on_site_share: 0.4 }, Math.random);
 }
 
@@ -140,7 +156,7 @@ function stateFile(): string {
 function loadSeeds(): TeamSeed[] {
   const site = loadSite();
   const name = usingPlaceholder() ? "teams.placeholder.json" : "teams.json";
-  const file = path.join(process.cwd(), "data", name);
+  const file = usingCustom() ? customFiles().teams : path.join(process.cwd(), "data", name);
   let seeds: unknown;
   try {
     seeds = JSON.parse(readFileSync(file, "utf8"));
@@ -197,6 +213,16 @@ export function save() {
 }
 
 /** No cases, every team free at its post, and the crowd as it was at the start. */
+/** Switches the whole app to the event builder's site, or back to the festival, and starts it clean. */
+export function switchSite(which: "custom" | "main") {
+  const files = customFiles();
+  if (which === "custom") writeFileSync(files.active, "1");
+  else rmSync(files.active, { force: true });
+  forgetSite();
+  (globalThis as { __syloDemo?: unknown }).__syloDemo = null;
+  reset();
+}
+
 export function reset() {
   shelf.__syloBook = fresh();
   shelf.__syloCrowd = freshCrowd();
