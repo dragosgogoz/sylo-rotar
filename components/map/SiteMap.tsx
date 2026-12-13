@@ -20,6 +20,25 @@ export type Walkable = { cell: number; cols: number; rows: number; grid: string[
 export type Pole = { id: string; label: string; x: number; y: number };
 export type SiteWithGround = Site & { walkable?: Walkable; poles?: Pole[] };
 
+/** Spots along a line, a fixed distance apart, each with the way the line runs there in degrees. */
+function chevronsAlong(points: Point[], every: number): { x: number; y: number; angle: number }[] {
+  const out: { x: number; y: number; angle: number }[] = [];
+  let next = every;
+  let walked = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    while (len > 0 && next <= walked + len) {
+      const t = (next - walked) / len;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, angle: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI });
+      next += every;
+    }
+    walked += len;
+  }
+  return out;
+}
+
 /** How close to a team's way a pole must stand to light up, in metres. */
 const POLE_REACH = 25;
 /** How fast the running light travels along the poles, in metres a second, and how long one round takes. */
@@ -750,6 +769,11 @@ export function SiteMap({
             <path d={d} stroke="#fff" strokeWidth={wide * 0.42} strokeDasharray={`${wide * 0.9} ${wide * 5.5}`} opacity={0.9}>
               <animate attributeName="stroke-dashoffset" from={wide * 6.4} to="0" dur="0.8s" repeatCount="indefinite" />
             </path>
+            {/* On a phone: small chevrons along the line, so the direction reads at a glance. */}
+            {compact ? chevronsAlong(line, wide * 9).map((v, i) => (
+              <path key={i} d={`M${-wide * 0.5},${-wide * 0.62} L${wide * 0.34},0 L${-wide * 0.5},${wide * 0.62}`} stroke={c.plate} strokeWidth={wide * 0.3}
+                transform={`translate(${v.x} ${v.y}) rotate(${v.angle})`} />
+            )) : null}
             {/* Where the team goes into the crowd: a bar across the line. */}
             {gate ? (
               <g transform={`translate(${gate.x} ${gate.y}) rotate(${gate.angle})`}>
@@ -841,10 +865,23 @@ export function SiteMap({
             {mine && following ? (
               // You, as an arrow that points the way you are really moving. At a corner the arrow turns first,
               // then the map swings round under it.
-              <g style={{ transform: `rotate(${heading ?? -turn}deg)`, transition: "transform 0.5s ease-out" }}>
-                <circle r={h * 1.7} fill={kind.hex} opacity={0.2} />
-                <path d={`M0,${-h * 1.3} L${h},${h} L0,${h * 0.48} L${-h},${h} Z`} fill="#fff" stroke={kind.hex} strokeWidth={h * 0.24} strokeLinejoin="round" />
-              </g>
+              <>
+                {/* You: the same callsign chip as on the control room's map, inside a fine ring, with a
+                    slim arrow ahead of it that points the way you are really moving. At a corner the arrow
+                    turns first, then the map swings round under it. */}
+                <circle r={h * 1.55} fill={kind.hex} opacity={0.13} />
+                <circle r={h * 1.55} fill="none" stroke={ring === c.ink ? kind.hex : ring} strokeWidth={h * 0.07} opacity={0.9} />
+                <g style={{ transform: `rotate(${heading ?? -turn}deg)`, transition: "transform 0.5s ease-out" }}>
+                  <path d={`M0,${-h * 2.5} L${h * 0.62},${-h * 1.62} L0,${-h * 1.86} L${-h * 0.62},${-h * 1.62} Z`} fill="#fff" stroke={c.plate} strokeWidth={h * 0.09} strokeLinejoin="round" />
+                </g>
+                <g style={{ transform: `rotate(${-turn}deg)`, transition: `transform ${GLIDE} linear` }}>
+                  <rect x={-w / 2} y={-r} width={w} height={h} rx={r} fill={kind.hex} stroke={c.plate} strokeWidth={h * 0.07} />
+                  <rect x={-w / 2} y={-r} width={w} height={h} rx={r} fill="none" stroke="#fff" strokeOpacity={0.28} strokeWidth={h * 0.035} />
+                  <text x={0} y={h * 0.03} fill="#fff" fontSize={h * 0.56} fontWeight={700} letterSpacing="0.03em" textAnchor="middle" dominantBaseline="central" style={{ fontVariantNumeric: "tabular-nums" }}>
+                    {sign}
+                  </text>
+                </g>
+              </>
             ) : (
               <>
                 {going !== null && !following ? (

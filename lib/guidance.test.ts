@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { Site } from "./shapes.ts";
-import { guide } from "./guidance.ts";
+import { guide, turnAt } from "./guidance.ts";
 
 // A small site: a post on the left, a plaza, a field split in two, a stage above the field.
 const site: Site = {
@@ -126,4 +126,42 @@ test("zones of one field walked one after another are told as one crossing", () 
   const cross = steps.filter((s) => /^Cross Big Field/.test(s.text));
   assert.equal(cross.length, 1, steps.map((s) => s.text).join(" | "));
   assert.match(cross[0].text, /^Cross Big Field for 1[789]0 m, from West to East\.$/);
+});
+
+test("each step says which way the line bends where it starts", () => {
+  // East along the plaza, then a square turn south (right, since y grows downward) into the field's lower half.
+  const steps = guide(site, [
+    { x: 20, y: 80 },
+    { x: 180, y: 80 },
+    { x: 180, y: 135 },
+    { x: 300, y: 135 },
+  ]);
+  assert.equal(steps[0].turn, "straight");
+  assert.equal(steps[steps.length - 1].turn, "arrive");
+  assert.equal(turnAt([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }], 100), "right");
+  assert.equal(turnAt([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: -100 }], 100), "left");
+  assert.equal(turnAt([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 200, y: 60 }], 100), "slight-right");
+  assert.equal(turnAt([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 200, y: 5 }], 100), "straight");
+});
+
+test("a pole standing where a step ends is named in it", () => {
+  const withPoles = { ...site, poles: [{ id: "pole-wp-1", label: "WP-1", x: 142, y: 104 }, { id: "pole-far", label: "FAR-1", x: 20, y: 190 }] } as Site;
+  const steps = guide(withPoles, [
+    { x: 20, y: 100 },
+    { x: 300, y: 100 },
+  ]);
+  // The plaza step ends at x = 140, where the field starts: the pole beside it is the one to follow.
+  const plaza = steps.find((s) => s.place === "plaza" && s.kind === "go");
+  assert.equal(plaza?.pole, "WP-1");
+  assert.ok(steps.every((s) => s.pole !== "FAR-1"));
+  assert.equal(steps[steps.length - 1].pole, null);
+});
+
+test("a team already on its way is not told to leave anywhere", () => {
+  const steps = guide(site, [{ x: 60, y: 100 }, { x: 300, y: 100 }], { underway: true });
+  assert.notEqual(steps[0].kind, "leave");
+  assert.match(steps[0].text, /^Keep going east/);
+  assert.equal(steps[0].from, 0);
+  const inside = guide(site, [{ x: 150, y: 100 }, { x: 220, y: 100 }], { underway: true });
+  assert.deepEqual(inside.map((s) => s.kind), ["arrive"]);
 });

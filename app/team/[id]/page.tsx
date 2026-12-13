@@ -9,16 +9,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, ArrowUp, ChevronUp, DoorOpen, Flag, MapPin, Maximize2, Navigation, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowUp, ArrowUpLeft, ArrowUpRight, ChevronUp, CornerUpLeft, CornerUpRight, DoorOpen, Flag, Lightbulb, MapPin, Maximize2, Navigation, TriangleAlert } from "lucide-react";
 import type { Case, Colour, Point, Route, State, Team } from "@/lib/shapes";
-import { guide, type Step } from "@/lib/guidance";
+import { guide, type Step, type Turn } from "@/lib/guidance";
 import { SiteMap, type SiteWithGround } from "@/components/map/SiteMap";
 import { usePoll } from "@/components/usePoll";
 import { assignCase, getSite, setStatus } from "@/components/api";
 import { ago, COLOUR_HEX, KIND, minutesText, TEAM, URGENCY } from "@/components/labels";
 
-const GLASS = "border border-white/[0.09] bg-[#10141d]/80 shadow-[0_8px_32px_rgba(0,0,0,0.5)] backdrop-blur-xl";
-const MUTED = "text-[#9aa5ba]";
+// The control room's look, word for word (app/hub/page.tsx): the same glass, the same greys, the same labels and buttons.
+const GLASS = "border border-white/[0.09] bg-[#10141d]/75 shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl";
+const MUTED = "text-[#aab3c5]";
+const LABEL = "text-[11px] font-medium uppercase tracking-[0.08em] text-[#7b869c]";
+const QUIET = "border border-white/10 bg-white/[0.04] text-[#e8ebf2] active:bg-white/10";
+/** The one action of a screen: the control room's "Send" button, at thumb size. */
+const PRIMARY = "min-h-[56px] w-full rounded-xl bg-[#e23d14] text-[17px] font-semibold text-white transition-[transform,background-color] active:scale-[0.985] active:bg-[#c93410]";
+/** The plate an icon stands on, as on the control room's map. */
+const PLATE = "grid shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.06] text-[#e8ebf2]";
 /** Closer than this, the team stops reading steps and looks for the screen. */
 const ARRIVE_M = 30;
 /** Text that reads on each case colour in sunlight. */
@@ -107,7 +114,7 @@ export default function Responder() {
   }
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#070a10] text-white">
+    <div className="fixed inset-0 overflow-hidden bg-[#070a10] text-[#e8ebf2]">
       <style>{CSS}</style>
       {mine && mine.status !== "closed" ? (
         <OnCall key={mine.id} mine={mine} route={route} site={site} state={state} me={me} placeName={placeName} />
@@ -144,27 +151,28 @@ function Waiting({ open, site, state, me, placeName }: {
       ) : null}
 
       <div className="pointer-events-none absolute inset-x-0 top-0 p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className={`pointer-events-auto flex items-center gap-3 rounded-2xl px-3 py-2.5 ${GLASS}`}>
+        <div className={`pointer-events-auto flex items-center gap-3 rounded-2xl px-2.5 py-2 ${GLASS}`}>
           <BackLink />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-[15px] font-semibold leading-tight">
+            <div className="flex items-center gap-2 text-[15px] font-medium leading-tight">
               <span className="relative grid size-2.5 place-items-center">
                 <span className="rs-breathe absolute inset-0 rounded-full bg-[#34d27b]" />
                 <span className="size-1.5 rounded-full bg-[#34d27b]" />
               </span>
               Standing by
             </div>
-            <div className={`truncate text-sm ${MUTED}`}>{placeName(me.place)}</div>
+            <div className={`truncate text-[13px] ${MUTED}`}>{placeName(me.place)}</div>
           </div>
-          <TeamChip name={me.name} hex={kind.hex} />
+          <span className="flex shrink-0 items-center gap-2 pr-1"><span className="text-[13px] text-[#aab3c5]">{me.name}</span><TeamChip id={me.id} hex={kind.hex} /></span>
         </div>
       </div>
 
       {first ? (
-        <div key={first.id} className={`rs-sheet-in absolute inset-x-0 bottom-0 rounded-t-[28px] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 ${GLASS}`}>
+        <div key={first.id} className={`rs-sheet-in absolute inset-x-0 bottom-0 overflow-hidden rounded-t-3xl px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 ${GLASS}`}>
+          <span className={`absolute inset-y-0 left-0 w-[3px] ${first.urgency === 1 ? "rs-edge" : ""}`} style={{ background: COLOUR_HEX[first.colour] }} />
           <CallRow c={first} me={me} now={state.now} placeName={placeName} />
-          <button onClick={() => take(first)} className="mt-4 min-h-[64px] w-full rounded-2xl bg-white text-xl font-extrabold text-black transition-transform active:scale-[0.98]">
-            Accept
+          <button onClick={() => take(first)} className={`mt-4 ${PRIMARY}`}>
+            Accept the call
           </button>
           {open.length > 1 ? (
             <>
@@ -175,9 +183,10 @@ function Waiting({ open, site, state, me, placeName }: {
               <Fold open={more}>
                 <div className="max-h-[40dvh] space-y-2 overflow-y-auto pb-1">
                   {open.slice(1).map((c) => (
-                    <div key={c.id} className="flex items-center gap-3 rounded-2xl bg-white/[0.05] p-3">
+                    <div key={c.id} className="relative flex items-center gap-3 overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.03] py-2.5 pl-4 pr-2.5">
+                      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: COLOUR_HEX[c.colour] }} />
                       <div className="min-w-0 flex-1"><CallRow c={c} me={me} now={state.now} placeName={placeName} small /></div>
-                      <button onClick={() => take(c)} className="min-h-[48px] shrink-0 rounded-xl bg-white/[0.12] px-4 font-semibold active:scale-[0.98]">Accept</button>
+                      <button onClick={() => take(c)} className={`min-h-[44px] shrink-0 rounded-lg px-3.5 text-sm font-medium ${QUIET}`}>Accept</button>
                     </div>
                   ))}
                 </div>
@@ -188,7 +197,7 @@ function Waiting({ open, site, state, me, placeName }: {
         </div>
       ) : (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className={`rounded-2xl px-4 py-3 text-center text-sm ${MUTED} ${GLASS}`}>No open calls. Keep this page open; a call sounds when it comes.</div>
+          <div className={`rounded-2xl px-4 py-3 text-center text-[13px] ${MUTED} ${GLASS}`}>No open calls. Keep this page open; a call sounds when it comes.</div>
         </div>
       )}
     </>
@@ -198,27 +207,39 @@ function Waiting({ open, site, state, me, placeName }: {
 function CallRow({ c, me, now, placeName, small }: { c: Case; me: Team; now: string; placeName: (id: string) => string; small?: boolean }) {
   const k = KIND[c.kind];
   const hex = COLOUR_HEX[c.colour];
+  const critical = c.urgency === 1;
   return (
-    <div className="flex items-center gap-3">
-      <span className={`grid shrink-0 place-items-center rounded-full ${small ? "size-10" : "size-12"}`} style={{ background: hex, color: INK[c.colour] }}>
-        <k.Icon className={small ? "size-5" : "size-6"} aria-hidden />
+    <div className="flex items-start gap-3">
+      <span className={`mt-0.5 grid shrink-0 place-items-center rounded-full ${small ? "size-8" : "size-10"}`} style={{ background: hex, color: INK[c.colour] }}>
+        <k.Icon className={small ? "size-4" : "size-5"} aria-hidden />
       </span>
       <div className="min-w-0 flex-1">
-        {!small && (c.suggested_team === me.id || c.urgency === 1) ? (
-          <div className="mb-0.5 text-xs font-bold uppercase tracking-[0.14em]">
-            {c.urgency === 1 ? <span className="text-[#ff8f8f]">{URGENCY[1]}</span> : null}
-            {c.urgency === 1 && c.suggested_team === me.id ? <span className="text-white/40"> · </span> : null}
-            {c.suggested_team === me.id ? "You are nearest" : null}
+        <div className="flex items-baseline justify-between gap-2">
+          <span className={`truncate font-medium leading-tight ${small ? "text-[15px]" : "text-lg"}`}>{k.short}</span>
+          <span className={`shrink-0 text-[11px] font-medium uppercase tracking-[0.08em] ${critical ? "text-[#ff6b5e]" : c.urgency === 2 ? "text-[#ffb020]" : "text-[#7b869c]"}`}>{URGENCY[c.urgency]}</span>
+        </div>
+        <div className={`mt-0.5 flex items-baseline justify-between gap-2 text-[13px] ${MUTED}`}>
+          <span className="truncate">{placeName(c.place)}</span>
+          <span className="shrink-0 tabular-nums">{ago(c.opened_at, now)}</span>
+        </div>
+        {!small ? (
+          <div className="mt-2 flex items-center justify-between gap-2 text-[13px]">
+            <span className={c.suggested_team === me.id ? "text-[#e8ebf2]" : MUTED}>{c.suggested_team === me.id ? "You are the nearest free team" : "Another team is nearer"}</span>
+            <Code c={c} />
           </div>
         ) : null}
-        {small && c.urgency === 1 ? <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#ff8f8f]">{URGENCY[1]}</div> : null}
-        <div className={`${small ? "text-base" : "text-xl"} font-bold leading-tight`}>{k.short}</div>
-        <div className={`truncate text-sm ${MUTED}`}>
-          {placeName(c.place)} · {ago(c.opened_at, now)}
-        </div>
       </div>
-      {!small ? <span className="font-mono text-2xl font-black tabular-nums" style={{ color: hex }}>{c.code}</span> : null}
     </div>
+  );
+}
+
+/** The match code as the control room shows it: a tag in the case's colour. */
+function Code({ c, large }: { c: Case; large?: boolean }) {
+  return (
+    <span className={`inline-block shrink-0 whitespace-nowrap rounded-md font-mono font-bold tabular-nums ${large ? "px-2.5 py-1 text-[30px] leading-none" : "px-1.5 py-0.5 text-[13px]"}`}
+      style={{ background: COLOUR_HEX[c.colour], color: INK[c.colour] }}>
+      {c.code}
+    </span>
   );
 }
 
@@ -264,7 +285,14 @@ function OnCall({ mine, route, site, state, me, placeName }: {
       (route.changed_because !== null && route.changed_because !== plan.because) ||
       awayFrom(plan.points, route.points[0]) > 30 ||
       left > plan.total + 20;
-    if (stale) setPlan({ caseId: mine.id, because: route.changed_because, points: route.points, total: left, steps: guide(site, route.points) });
+    if (stale) {
+      // A team that has left its post (a changed way, a reload mid-way) is not told to leave it again.
+      const post = site.places.find((p) => p.id === me.place);
+      const start = route.points[0];
+      const atPost = post ? start.x >= post.x - 15 && start.x <= post.x + post.width + 15 && start.y >= post.y - 15 && start.y <= post.y + post.height + 15 : false;
+      const underway = (plan !== null && plan.caseId === mine.id) || !atPost;
+      setPlan({ caseId: mine.id, because: route.changed_because, points: route.points, total: left, steps: guide(site, route.points, { underway }) });
+    }
   }
 
   const left = route ? lengthOf(route.points) : null;
@@ -309,43 +337,51 @@ function OnCall({ mine, route, site, state, me, placeName }: {
       {/* The step to follow now */}
       <div className="pointer-events-none absolute inset-x-0 top-0 p-3 pt-[max(0.9rem,env(safe-area-inset-top))]">
         {!going ? (
-          <div className={`rs-swap pointer-events-auto flex items-center gap-3 rounded-[22px] px-4 py-3.5 ${GLASS}`}>
-            <span className="grid size-11 shrink-0 place-items-center rounded-full" style={{ background: hex, color: ink }}><k.Icon className="size-6" aria-hidden /></span>
+          <div className={`rs-swap pointer-events-auto relative flex items-center gap-3 overflow-hidden rounded-2xl py-3 pl-4 pr-3.5 ${GLASS}`}>
+            <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: hex }} />
+            <span className="grid size-10 shrink-0 place-items-center rounded-full" style={{ background: hex, color: ink }}><k.Icon className="size-5" aria-hidden /></span>
             <div className="min-w-0 flex-1">
-              <div className="text-xl font-bold leading-tight">You are with the person</div>
-              <div className={`truncate text-sm ${MUTED}`}>{k.short} · {placeName(mine.place)}</div>
+              <div className="text-lg font-medium leading-tight">You are with the person</div>
+              <div className={`truncate text-[13px] ${MUTED}`}>{k.short} · {placeName(mine.place)}</div>
             </div>
           </div>
         ) : arriving ? (
-          <div key="arrive" className="rs-swap pointer-events-auto rounded-[22px] px-4 py-3.5 shadow-[0_8px_32px_rgba(0,0,0,0.5)]" style={{ background: hex, color: ink }}>
-            <div className="text-[13px] font-bold uppercase tracking-[0.16em] opacity-80">You are close · {round10(left ?? 0)} m</div>
-            <div className="mt-0.5 flex items-end justify-between gap-3">
-              <div className="text-[26px] font-extrabold leading-[1.05]">Look for a {mine.colour.toUpperCase()} screen</div>
-              <div className="shrink-0 whitespace-nowrap font-mono text-[34px] font-black leading-none tabular-nums">{mine.code}</div>
+          <div key="arrive" className="rs-swap pointer-events-auto rounded-2xl border border-black/10 px-4 py-3 shadow-[0_8px_32px_rgba(0,0,0,0.45)]" style={{ background: hex, color: ink }}>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.08em] opacity-75">You are close · {round10(left ?? 0)} m</div>
+            <div className="mt-1 flex items-end justify-between gap-3">
+              <div className="text-[23px] font-semibold leading-[1.1]">Look for a {mine.colour} screen</div>
+              <div className="shrink-0 whitespace-nowrap rounded-md border border-current/30 px-2 py-0.5 font-mono text-[28px] font-bold leading-none tabular-nums">{mine.code}</div>
             </div>
           </div>
         ) : (
-          <div className={`pointer-events-auto overflow-hidden rounded-[22px] ${GLASS}`}>
-            <div className="flex items-start gap-3 px-4 pb-3 pt-3.5">
-              <span key={`i${at}`} className="rs-swap mt-0.5 grid size-11 shrink-0 place-items-center rounded-full bg-white text-black">
-                <StepIcon kind={now?.kind ?? "go"} className="size-6" />
+          <div className={`pointer-events-auto relative overflow-hidden rounded-2xl ${GLASS}`}>
+            <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: hex }} />
+            <div className="flex items-start gap-3 py-3 pl-4 pr-3.5">
+              <span key={`i${at}`} className={`rs-swap mt-0.5 size-12 ${PLATE}`}>
+                <TurnArrow turn={now?.turn ?? "straight"} kind={now?.kind ?? "go"} className="size-7" />
               </span>
               <div className="min-w-0 flex-1">
-                <div key={`t${at}`} className="rs-swap text-[21px] font-bold leading-[1.15]">{now ? plain(now.text) : "Finding the way…"}</div>
+                <div key={`t${at}`} className="rs-swap text-[19px] font-medium leading-[1.2]">{now ? plain(now.text) : "Finding the way…"}</div>
+                {now?.pole ? (
+                  <div key={`p${at}`} className="rs-swap mt-1 flex items-center gap-1.5 text-[13px] font-medium" style={{ color: hex }}>
+                    <Lightbulb className="size-3.5 shrink-0" aria-hidden /> Follow the lights to pole {now.pole}
+                  </div>
+                ) : null}
                 {next ? (
-                  <div key={`n${at}`} className={`rs-swap mt-1 text-sm leading-snug ${MUTED}`}>
-                    <span className="font-semibold text-white/80">In {round10(next.from - walked)} m</span> · {plain(next.text)}
+                  <div key={`n${at}`} className={`rs-swap mt-1.5 flex items-start gap-1.5 text-[13px] leading-snug ${MUTED}`}>
+                    <TurnArrow turn={next.turn ?? "straight"} kind={next.kind} className="mt-px size-4 shrink-0 text-[#7b869c]" />
+                    <span><span className="font-medium tabular-nums text-[#e8ebf2]">In {round10(next.from - walked)} m</span> · {plain(next.text)}</span>
                   </div>
                 ) : null}
               </div>
             </div>
-            <div className="h-[3px] bg-white/[0.08]">
+            <div className="h-[2px] bg-white/[0.08]">
               <div className="h-full origin-left transition-transform duration-1000 ease-linear" style={{ background: hex, transform: `scaleX(${share})` }} />
             </div>
           </div>
         )}
         {going && route?.changed_because ? (
-          <div key={route.changed_because} className="rs-notice mt-2 flex items-start gap-2 rounded-2xl bg-[#ffb020] px-3.5 py-2.5 text-[15px] font-semibold leading-snug text-black shadow-lg">
+          <div key={route.changed_because} className="rs-notice mt-2 flex items-start gap-2 rounded-xl border border-[#ffb020]/40 bg-[#2a1f08]/90 px-3.5 py-2.5 text-[13px] font-medium leading-snug text-[#ffb020] shadow-[0_8px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>Route changed: {route.changed_because}</span>
           </div>
@@ -353,7 +389,7 @@ function OnCall({ mine, route, site, state, me, placeName }: {
         {going ? (
           <div className="mt-2 flex justify-between">
             <span className="pointer-events-auto"><BackLink glass /></span>
-            <button onClick={() => setWide(!wide)} className={`pointer-events-auto flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold ${GLASS}`}>
+            <button onClick={() => setWide(!wide)} className={`pointer-events-auto flex min-h-[44px] items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium ${GLASS}`}>
               {wide ? <Navigation className="size-4" aria-hidden /> : <Maximize2 className="size-4" aria-hidden />}
               {wide ? "My way" : "Whole site"}
             </button>
@@ -362,28 +398,29 @@ function OnCall({ mine, route, site, state, me, placeName }: {
       </div>
 
       {/* The case */}
-      <div className={`rs-sheet-in absolute inset-x-0 bottom-0 rounded-t-[28px] ${GLASS}`}>
+      <div className={`rs-sheet-in absolute inset-x-0 bottom-0 overflow-hidden rounded-t-3xl ${GLASS}`}>
+        <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: hex }} />
         <button {...handle} aria-label={expanded ? "Show less" : "Show more"} aria-expanded={expanded}
           className="block w-full touch-none px-4 pb-2 pt-2.5 text-left">
           <span className="mx-auto mb-2.5 block h-1 w-10 rounded-full bg-white/25" />
-          <span className="flex items-center gap-3">
+          <span className="flex items-end gap-3">
             <span className="min-w-0 flex-1">
-              <span className={`block text-xs font-semibold uppercase tracking-[0.14em] ${MUTED}`}>{k.short}</span>
-              <span className="mt-0.5 block text-[28px] font-extrabold leading-none tabular-nums">
+              <span className={`block ${LABEL}`}>{k.short} · {URGENCY[mine.urgency]}</span>
+              <span className="mt-1 block text-[26px] font-semibold leading-none tabular-nums">
                 {going ? (
                   <>
                     {minutesText(route?.minutes ?? mine.minutes) || "…"}
-                    {left !== null ? <span className={`ml-2 text-lg font-semibold ${MUTED}`}>{round10(left)} m</span> : null}
+                    {left !== null ? <span className={`ml-2 text-base font-medium ${MUTED}`}>{round10(left)} m</span> : null}
                   </>
                 ) : (
                   "With the person"
                 )}
               </span>
-              <span className={`mt-1 block truncate text-sm ${MUTED}`}>{placeName(mine.place)}</span>
+              <span className={`mt-1.5 block truncate text-[13px] ${MUTED}`}>{placeName(mine.place)}</span>
             </span>
             <span className="shrink-0 text-right">
-              <span className={`block text-[10px] font-semibold uppercase tracking-[0.18em] ${MUTED}`}>Match code</span>
-              <span className="block whitespace-nowrap font-mono text-[44px] font-black leading-none tabular-nums" style={{ color: hex }}>{mine.code}</span>
+              <span className={`mb-1 block ${LABEL}`}>Match code</span>
+              <Code c={mine} large />
             </span>
           </span>
         </button>
@@ -391,23 +428,27 @@ function OnCall({ mine, route, site, state, me, placeName }: {
         <Fold open={expanded}>
           <div className="max-h-[46dvh] space-y-2.5 overflow-y-auto px-4 pb-1 pt-1">
             {going && route ? (
-              <div className="flex items-center gap-2.5 rounded-2xl bg-white/[0.05] px-3.5 py-3 text-[15px]">
+              <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3.5 py-2.5 text-sm">
                 <DoorOpen className={`size-5 shrink-0 ${MUTED}`} aria-hidden />
-                <span>Enter from <b>{placeName(route.entry)}</b>{route.metres_in > 0 ? `, ${route.metres_in} m in` : ""}</span>
+                <span>Fastest way in: from <span className="font-medium text-white">{placeName(route.entry)}</span>{route.metres_in > 0 ? `, ${route.metres_in} m in` : ""}</span>
               </div>
             ) : null}
-            {mine.note ? <p className="rounded-2xl bg-white/[0.05] px-3.5 py-3 text-[15px]">{mine.note}</p> : null}
+            {mine.note ? <p className="rounded-lg bg-black/30 px-3 py-2 text-sm">{mine.note}</p> : null}
             {mine.flagged ? (
-              <p className="rounded-2xl bg-[#3a2a08] px-3.5 py-3 text-[15px] text-[#ffd27a]">This wristband has earlier false alarms. Respond as usual.</p>
+              <p className="rounded-lg bg-[#ffb020]/10 px-3 py-2 text-[13px] font-medium text-[#ffb020]">This wristband has earlier false alarms. Respond as usual.</p>
             ) : null}
             {going && steps.length > 0 ? (
               <ol className="relative py-1">
                 {steps.map((s, i) => (
                   <li key={i} className={`flex items-start gap-3 py-1.5 transition-opacity duration-500 ${i < at ? "opacity-40" : ""}`}>
-                    <span className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-full transition-colors duration-500 ${i === at ? "bg-white text-black" : "bg-white/[0.08] text-white/70"}`}>
-                      <StepIcon kind={s.kind} className="size-4" />
+                    <span className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg border transition-colors duration-500 ${i === at ? "border-transparent text-white" : "border-white/10 bg-white/[0.04] text-[#aab3c5]"}`}
+                      style={i === at ? { background: "#e23d14" } : undefined}>
+                      <TurnArrow turn={s.turn ?? "straight"} kind={s.kind} className="size-4" />
                     </span>
-                    <span className={`text-[15px] leading-snug ${i === at ? "font-semibold text-white" : "text-white/75"}`}>{s.text}</span>
+                    <span className={`text-sm leading-snug ${i === at ? "font-medium text-white" : "text-[#aab3c5]"}`}>
+                      {s.text}
+                      {s.pole ? <span className="block text-[12px] text-[#7b869c]">Pole {s.pole}</span> : null}
+                    </span>
                   </li>
                 ))}
               </ol>
@@ -415,9 +456,9 @@ function OnCall({ mine, route, site, state, me, placeName }: {
             {!going ? (
               <>
                 <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)"
-                  className="min-h-[52px] w-full rounded-2xl bg-white/[0.06] px-4 text-lg text-white outline-none ring-1 ring-white/10 placeholder:text-[#7b869c] focus:ring-white/30" />
-                <label className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-white/[0.06] px-4 text-[15px] ring-1 ring-white/10">
-                  <input type="checkbox" checked={falseAlarm} onChange={(e) => setFalseAlarm(e.target.checked)} className="size-5 accent-[#ffb020]" />
+                  className="min-h-[48px] w-full rounded-lg border border-white/10 bg-white/[0.06] px-3 text-base text-[#e8ebf2] outline-none placeholder:text-[#7b869c] focus-visible:border-white/40" />
+                <label className="flex min-h-[48px] items-center gap-3 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm">
+                  <input type="checkbox" checked={falseAlarm} onChange={(e) => setFalseAlarm(e.target.checked)} className="size-5 accent-[#e23d14]" />
                   False alarm: nobody needed help
                 </label>
               </>
@@ -427,11 +468,11 @@ function OnCall({ mine, route, site, state, me, placeName }: {
 
         <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
           {going ? (
-            <button onClick={() => step("with_person")} className="min-h-[64px] w-full rounded-2xl bg-white text-xl font-extrabold text-black transition-transform active:scale-[0.98]">
+            <button onClick={() => step("with_person")} className={PRIMARY}>
               I am with the person
             </button>
           ) : (
-            <button onClick={() => step("closed")} className="min-h-[64px] w-full rounded-2xl bg-[#16c253] text-xl font-extrabold text-black transition-transform active:scale-[0.98]">
+            <button onClick={() => step("closed")} className={PRIMARY}>
               Close the case
             </button>
           )}
@@ -447,9 +488,18 @@ function plain(text: string): string {
   return text.replace(/\.$/, "");
 }
 
-function StepIcon({ kind, className }: { kind: Step["kind"]; className?: string }) {
-  const Icon = kind === "leave" ? Flag : kind === "enter" ? DoorOpen : kind === "arrive" ? MapPin : ArrowUp;
-  return <Icon className={className} aria-hidden />;
+/** The arrow for a step: which way to turn where it starts, a door for going in, a pin for the person. */
+function TurnArrow({ turn, kind, className }: { turn: Turn; kind: Step["kind"]; className?: string }) {
+  const Icon =
+    kind === "leave" ? Flag
+    : kind === "arrive" || turn === "arrive" ? MapPin
+    : turn === "left" ? CornerUpLeft
+    : turn === "right" ? CornerUpRight
+    : turn === "slight-left" ? ArrowUpLeft
+    : turn === "slight-right" ? ArrowUpRight
+    : kind === "enter" ? DoorOpen
+    : ArrowUp;
+  return <Icon className={className} strokeWidth={2} aria-hidden />;
 }
 
 /** Opens and closes its content smoothly, whatever its height. */
@@ -462,17 +512,20 @@ function Fold({ open, children }: { open: boolean; children: React.ReactNode }) 
 }
 
 function Refused({ text }: { text: string }) {
-  return <p className="rs-swap mt-3 rounded-2xl bg-[#3b1212] px-4 py-3 text-[#ffb4b4]">{text}</p>;
+  return <p className="rs-swap mt-3 rounded-lg border border-[#ff6b5e]/30 bg-[#ff6b5e]/10 px-3 py-2 text-[13px] text-[#ff9d94]">{text}</p>;
 }
 
-function TeamChip({ name, hex }: { name: string; hex: string }) {
-  return <span className="shrink-0 rounded-full px-3 py-1 text-sm font-bold text-white" style={{ background: hex }}>{name}</span>;
+/** The team's callsign chip, as on the control room's map: "M4" on the kind's colour. */
+function TeamChip({ id, hex }: { id: string; hex: string }) {
+  const n = id.match(/(\d+)$/)?.[1] ?? "";
+  const sign = (id.startsWith("steward") ? "ST" : id[0]?.toUpperCase() ?? "") + n;
+  return <span className="grid h-6 min-w-9 shrink-0 place-items-center rounded-full px-2 text-[11px] font-bold tabular-nums text-white ring-1 ring-white/25" style={{ background: hex }}>{sign}</span>;
 }
 
 function BackLink({ glass }: { glass?: boolean }) {
   return (
-    <Link href="/team" aria-label="All teams" className={`grid size-11 shrink-0 place-items-center rounded-full ${glass ? GLASS : "bg-white/[0.07]"}`}>
-      <ArrowLeft className="size-5" />
+    <Link href="/team" aria-label="All teams" className={`grid size-11 shrink-0 place-items-center rounded-full text-[#aab3c5] ${glass ? GLASS : "border border-white/10 bg-white/[0.04]"}`}>
+      <ArrowLeft className="size-[18px]" />
     </Link>
   );
 }
@@ -485,10 +538,12 @@ const CSS = `
 .rs-swap { animation: rs-swap 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .rs-sheet-in { animation: rs-sheet-in 420ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
 .rs-breathe { animation: rs-breathe 2.6s ease-out infinite; }
+@keyframes rs-edge { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.rs-edge { animation: rs-edge 2.4s ease-in-out infinite; }
 .rs-notice { animation: rs-notice 9s ease-out both; }
 .rs-fold { transition: grid-template-rows 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) {
-  .rs-swap, .rs-sheet-in, .rs-breathe { animation: none; }
+  .rs-swap, .rs-sheet-in, .rs-breathe, .rs-edge { animation: none; }
   .rs-notice { animation-duration: 9s; animation-timing-function: step-end; }
   .rs-fold { transition: none; }
 }

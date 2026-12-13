@@ -31,7 +31,82 @@ export type Step = {
   place: string | null;
   /** True when this stretch is on staff-only ground. */
   staff: boolean;
+  /** Which way the line bends where this step starts: what the arrow on the team's screen shows. */
+  turn: Turn;
+  /** The label of a Sylo pole standing where this step ends, if there is one: "MFW-3". */
+  pole: string | null;
 };
+
+export type Turn = "straight" | "slight-left" | "left" | "slight-right" | "right" | "arrive";
+
+/** Options for `guide`. */
+export type GuideOptions = {
+  /** The team is already on its way (a changed route, a reload mid-way): nothing is said about leaving. */
+  underway?: boolean;
+};
+
+/** A pole counts as "where the step ends" when it stands this close. */
+const POLE_M = 20;
+/** How far before and after a spot the line is looked at to tell its bend. */
+const BEND_M = 15;
+
+/** The spot a number of metres along a line. */
+function spotAt(points: Point[], along: number): Point {
+  let left = Math.max(0, along);
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (left <= len && len > 0) return { x: a.x + ((b.x - a.x) * left) / len, y: a.y + ((b.y - a.y) * left) / len };
+    left -= len;
+  }
+  return points[points.length - 1];
+}
+
+/** How the line bends at a spot: from the stretch just before it to the stretch just after. */
+export function turnAt(points: Point[], along: number): Turn {
+  const before = spotAt(points, along - BEND_M);
+  const here = spotAt(points, along);
+  const after = spotAt(points, along + BEND_M);
+  const ax = here.x - before.x;
+  const ay = here.y - before.y;
+  const bx = after.x - here.x;
+  const by = after.y - here.y;
+  if (Math.hypot(ax, ay) < 1 || Math.hypot(bx, by) < 1) return "straight";
+  // y grows downward on the plan, so a positive angle is a turn to the right.
+  const angle = (Math.atan2(ax * by - ay * bx, ax * bx + ay * by) * 180) / Math.PI;
+  const size = Math.abs(angle);
+  if (size < 20) return "straight";
+  if (size < 55) return angle > 0 ? "slight-right" : "slight-left";
+  return angle > 0 ? "right" : "left";
+}
+
+type PoleLike = { label: string; x: number; y: number };
+
+function poleNear(site: Site, p: Point): string | null {
+  const poles = (site as Site & { poles?: PoleLike[] }).poles ?? [];
+  let best: string | null = null;
+  let bestD = POLE_M;
+  for (const pole of poles) {
+    const d = Math.hypot(pole.x - p.x, pole.y - p.y);
+    if (d <= bestD) {
+      best = pole.label;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Gives each step its arrow and, where one stands at its end, its pole. */
+function finish(site: Site, points: Point[], steps: Omit<Step, "turn" | "pole">[]): Step[] {
+  return steps.map((step, i) => {
+    const next = steps[i + 1];
+    const turn: Turn = step.kind === "arrive" ? "arrive" : step.kind === "leave" || step.from <= 0 ? "straight" : turnAt(points, step.from);
+    // The last two steps end at the person, not at a pole.
+    const pole = next && step.kind !== "arrive" && step.kind !== "enter" && next.from > step.from ? poleNear(site, spotAt(points, next.from)) : null;
+    return { ...step, turn, pole };
+  });
+}
 
 const SAMPLE_M = 5;
 /** A stretch shorter than this is not worth a step of its own. */
@@ -299,7 +374,12 @@ function middleText(site: Site, run: Run): string {
  * The steps for a route's line. `points` goes from the team to the person.
  * With fewer than two points there is nothing to say.
  */
-export function guide(site: Site, points: Point[]): Step[] {
+export function guide(site: Site, points: Point[], options: GuideOptions = {}): Step[] {
+  return finish(site, points, plainSteps(site, points, options));
+}
+
+function plainSteps(site: Site, points: Point[], options: GuideOptions): Omit<Step, "turn" | "pole">[] {
+  const underway = options.underway === true;
   if (points.length < 2) return [];
   const runs = fold(runsAlong(site, points));
   if (runs.length === 0) return [];
@@ -314,10 +394,11 @@ export function guide(site: Site, points: Point[]): Step[] {
   }
   const lastStart = startOf.get(last) ?? 0;
   const person = points[points.length - 1];
-  const steps: Step[] = [];
+  const steps: Omit<Step, "turn" | "pole">[] = [];
 
   const near = first.place ? null : beside(site, points[0]);
-  steps.push({
+  // A team that is already walking is not told to leave anywhere.
+  if (!underway) steps.push({
     kind: "leave",
     text: first.place ? `Leave ${first.place.name}.` : near ? `Set off from beside ${near.name}.` : "Set off.",
     metres: 0,
@@ -333,7 +414,7 @@ export function guide(site: Site, points: Point[]): Step[] {
       kind: "arrive",
       text: `The person is ${round10(total)} m away, inside ${first.place?.name ?? "this area"}.`,
       metres: total,
-      from: Math.min(ANNOUNCE_M, total / 2),
+      from: underway ? 0 : Math.min(ANNOUNCE_M, total / 2),
       place: first.place?.id ?? null,
       staff: false,
     });
@@ -341,14 +422,14 @@ export function guide(site: Site, points: Point[]): Step[] {
   }
 
   // A long first stretch is a step of its own: which way to head, and toward what.
-  if (first.metres >= HEAD_M) {
+  if (first.metres >= HEAD_M || underway) {
     const toward = runs[1].place;
     const across = first.place && first.place.type !== "medical" && first.place.type !== "security" ? ` across ${first.place.name}` : "";
     steps.push({
       kind: "go",
-      text: `Head ${compass(first.from, first.to)} for ${round10(first.metres)} m${across}${toward ? `, toward ${toward.name}` : ""}.`,
+      text: `${underway ? "Keep going" : "Head"} ${compass(first.from, first.to)} for ${round10(first.metres)} m${across}${toward ? `, toward ${toward.name}` : ""}.`,
       metres: Math.round(first.metres),
-      from: 10,
+      from: underway ? 0 : 10,
       place: first.place?.id ?? null,
       staff: first.staff > first.metres / 2,
     });
