@@ -111,3 +111,19 @@ test("one odd frame does not move the level: the middle of the last three is use
   }
   assert.deepEqual(seen, [4, 4, 4, 4, 4]);
 });
+
+test("every camera has its own id and clip and watches places of the real site; the demo's camera is there", async () => {
+  const { CAMERAS } = await import("./cameras.ts");
+  const { readFileSync, existsSync } = await import("node:fs");
+  const path = await import("node:path");
+  const site = JSON.parse(readFileSync(path.join(process.cwd(), "data", "site.json"), "utf8")) as { places: { id: string }[] };
+  const ids = new Set(site.places.map((p) => p.id));
+  assert.equal(new Set(CAMERAS.map((c) => c.id)).size, CAMERAS.length);
+  assert.equal(new Set(CAMERAS.map((c) => c.clip)).size, CAMERAS.length);
+  assert.ok(CAMERAS.some((c) => c.id === "cam-main-front"));
+  for (const camera of CAMERAS) {
+    assert.ok(camera.places.length > 0);
+    for (const place of camera.places) assert.ok(ids.has(place), `${camera.id} watches "${place}", which is not on the site`);
+    assert.ok(existsSync(path.join(process.cwd(), "public", camera.clip)), `${camera.clip} is missing`);
+  }
+});

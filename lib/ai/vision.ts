@@ -60,12 +60,15 @@ export function parseReading(text: unknown): Reading | null {
 /** The question, with the project's own level table. */
 export function question(file: string): string {
   return [
-    `Read the image file at ${file}. It is one frame from a camera over a festival ground.`,
-    "Estimate how dense the crowd is where people are standing.",
+    `Read the image file at ${file}. It is one frame from a fixed safety camera looking down on a public ground.`,
+    "Estimate how dense the crowd is on the ground people can stand on: ignore stages, roofs, seats, water and empty sky.",
+    "Count the people you can see in a patch of ground, judge that patch's size from the people (a standing adult takes about 0.5 m across), and divide.",
+    "If the ground is partly empty and partly crowded, answer for the crowded part.",
     "Levels: 1 = under 0.5 people per m2 (open ground), 2 = 0.5 to 1 (easy walking),",
     "3 = 1 to 2 (weaving between people), 4 = 2 to 4 (shoulder to shoulder), 5 = over 4 (packed).",
     "Answer with ONLY one JSON object and nothing else:",
     '{"level": 1-5, "people_per_m2": "<range>", "confidence": "low|medium|high", "reason": "<one short sentence>"}',
+    "Confidence: high when single people can be told apart in daylight, medium when the crowd is clear but people merge or the light is poor, low when you are guessing.",
   ].join(" ");
 }
 
