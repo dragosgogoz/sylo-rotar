@@ -733,6 +733,21 @@ export function SiteMap({
               <circle cx={bx} cy={by} r={r} fill={c.danger} stroke={c.plate} strokeWidth={r * 0.16} />
               <Glyph name="crowd" x={bx} y={by} size={r * 1.3} colour="#fff" weight={2.2} />
             </g>
+            {/* At the top level the place is closed to routes: say so, under the place. */}
+            {w.level >= 5 && !compact ? (() => {
+              const words = "Too packed to pass · teams are sent around";
+              const fs = u * 0.82 * big;
+              const lw = fs * 0.54 * words.length + fs * 1.6;
+              const lh = fs * 2;
+              const lx = p.x + p.width / 2;
+              const ly = p.y + p.height + pad + lh * 0.75;
+              return (
+                <g style={keepUp(lx, ly)}>
+                  <rect x={lx - lw / 2} y={ly - lh / 2} width={lw} height={lh} rx={lh / 2} fill={c.plate} stroke={c.danger} strokeWidth={lh * 0.06} />
+                  <text x={lx} y={ly} fill={c.danger} fontSize={fs} fontWeight={600} textAnchor="middle" dominantBaseline="central">{words}</text>
+                </g>
+              );
+            })() : null}
           </g>
         );
       })}

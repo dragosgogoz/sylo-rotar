@@ -302,7 +302,8 @@ export default function Hub() {
 
   const callout = (() => {
     if (armed || dock) return null; // an open panel or a waiting tool has the floor
-    if (pickedCase) {
+    // While the demo story plays, the card on the left says it all: the map stays clear.
+    if (pickedCase && !state?.demo) {
       const c = pickedCase;
       const kind = KIND[c.kind];
       const suggested = teams.find((t) => t.id === c.suggested_team);
